@@ -69,7 +69,7 @@ figure svg .lnd{{stroke:currentColor;stroke-width:2;fill:none;stroke-dasharray:5
 </style>
 </head>
 <body>
-<header class="bar px"><span>potato tuber machine</span><span class="gap"></span><a href="index.html">proposal</a><span>spec · as built 2026-12-17</span></header>
+<header class="bar px"><span>potato tuber machine</span><span class="gap"></span><a href="index.html">proposal</a><a href="guide.html">guide</a><span>spec · as built 2026-12-17</span></header>
 <main>
 <p class="kicker px" lang="en">Specification · as built</p>
 <h1>koguma 스펙</h1>
