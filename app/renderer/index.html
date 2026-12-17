@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<!-- 우리 파일 말고는 아무것도 불러오지 않는다. style만 inline을 허용한다(olivvy-design의 check.py가 이 파일의 style을 검사하므로 CSS를 여기에 둔다) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>koguma</title>
+<style>
+/* 글꼴은 앱 안에 둔다(offline에서도 같게 보이도록). 세 글꼴 모두 SIL OFL 1.1, fonts/OFL-*.txt */
+@font-face{font-family:"Noto Sans KR";src:url(fonts/NotoSansKR.ttf) format("truetype");font-weight:100 900;font-display:block}
+@font-face{font-family:"Silkscreen";src:url(fonts/Silkscreen-Regular.ttf) format("truetype");font-weight:400;font-display:block}
+@font-face{font-family:"Nanum Gothic Coding";src:url(fonts/NanumGothicCoding-Bold.ttf) format("truetype");font-weight:700;font-display:block}
+
+/* olivvy-design 토큰: 16단계 회색 중 다섯 개, 2px 선, radius와 그림자와 움직임 없음 */
+:root{color-scheme:light dark;--paper:light-dark(#eeeeee,#111111);--ink:light-dark(#111111,#eeeeee);--mid:light-dark(#555555,#aaaaaa);--faint:light-dark(#999999,#666666);--fill:light-dark(#dddddd,#333333);--px:"Silkscreen",ui-monospace,Menlo,monospace;--mono:"Nanum Gothic Coding",ui-monospace,Menlo,monospace;--ko:"Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;--fs:14px}
+@media (min-width:768px){:root{--fs:16px}}
+*{box-sizing:border-box;min-width:0;transition:none!important;animation:none!important;box-shadow:none!important;text-shadow:none!important}
+[hidden]{display:none!important}
+html,body{margin:0}
+/* 브라우저 기본 회색 스크롤 막대 대신 토큰 색 */
+html{scrollbar-color:var(--faint) var(--paper)}
+body{min-height:100vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font:500 var(--fs)/1.65 var(--ko);word-break:keep-all;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+::selection{background:var(--ink);color:var(--paper)}
+b{font-weight:700}
+button{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;text-align:left;cursor:pointer}
+.px{font-family:var(--px);font-weight:400;letter-spacing:.04em;text-transform:uppercase}
+.ko{font-family:var(--ko);font-weight:700;letter-spacing:0;text-transform:none}
+.num{font-variant-numeric:tabular-nums}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* 기기의 위아래 막대. 위 막대는 창의 제목 막대를 겸한다: 끌어서 창을 옮기고, 왼쪽에 신호등 단추 자리를 비운다 */
+.bar{display:flex;align-items:center;gap:12px;min-height:44px;font:400 calc(var(--fs) * 11 / 14)/1 var(--px);letter-spacing:.04em;text-transform:uppercase;background:var(--paper)}
+header.bar{position:sticky;top:0;z-index:2;padding:8px 16px 8px 92px;border-bottom:2px solid var(--ink);-webkit-app-region:drag;-webkit-user-select:none;user-select:none}
+.gap{flex:1}
+.sort{padding:5px 7px;border:2px solid var(--ink);background:var(--ink);color:var(--paper);white-space:nowrap}
+/* 닿지 못하면 숫자는 마지막으로 읽은 값이다: 반전을 풀고 점선 틀로 둔다(점선은 "닿지 못한 것") */
+.sort.stale{background:var(--paper);color:var(--ink);border-style:dashed}
+.warn{font-size:calc(var(--fs) * 12 / 14)}
+#clock{white-space:nowrap}
+
+main{flex:1;width:100%;max-width:1240px;margin:0 auto;padding:22px 16px 32px}
+section{margin:0 0 34px}
+section:last-child{margin-bottom:0}
+
+/* 섹션 라벨: 영문 Silkscreen, 한글 보조 라벨, 점선, 두 자리 개수 */
+.label{display:flex;align-items:center;gap:10px;margin:0 0 10px;font:400 calc(var(--fs) * 11 / 14)/1 var(--px);letter-spacing:.04em;text-transform:uppercase}
+.label .ko{font-size:1em;line-height:1;color:var(--mid)}
+.label .rule{flex:1;height:10px;background:conic-gradient(at 1px 1px,transparent 75%,var(--ink) 0) 0 0/3px 3px}
+.empty{margin:0;padding:10px 0;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);color:var(--mid);font-size:.9em}
+
+/* 줄 목록 공통: 2px 선으로 나눈 한 줄짜리 행. 넘치는 글은 줄임표로 자르고, 다 읽는 곳은 펼친 칸이다 */
+.rows{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.rows>li{margin:0;border-bottom:2px solid var(--ink)}
+.cut{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.t{font:400 calc(var(--fs) * 10 / 14)/1 var(--px);letter-spacing:.04em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mid{color:var(--mid)}
+
+/* 1 최근 전환: 시각 | 떠나온 곳 | 화살표 | 도착한 곳 | 사유. 열을 행끼리 맞추려고 subgrid를 쓴다 */
+.trail{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content minmax(0,1fr) minmax(0,.9fr);column-gap:12px;font-size:.94em}
+.trail>li{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-height:40px;padding:0 10px}
+.trail .why{color:var(--mid)}
+
+/* 2 하다 만 task: 화면에서 유일하게 줄 전체가 반전된 곳. 올리거나 focus하면 반전이 풀린다(반전 자체가 focus 표시) */
+.left>li{border-bottom:0}
+.left>li+li{border-top:2px solid var(--paper)}
+.left{border-top:0}
+.row{display:grid;grid-template-columns:3.6em minmax(0,1fr) minmax(0,1.15fr);column-gap:12px;align-items:center;width:100%;min-height:44px;padding:0 10px;background:var(--ink);color:var(--paper);font-size:.94em}
+.row .nx{color:inherit}
+.row:hover,.row:focus-visible{background:var(--paper);color:var(--ink);outline:2px solid var(--ink);outline-offset:-2px}
+.row .k{font-weight:700;margin-right:6px}
+.ret{border:2px solid var(--ink);border-top:0;padding:12px 14px 14px;font-size:.94em}
+.ret dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;margin:0}
+.ret dt{font-weight:700;color:var(--mid)}
+.ret dd{margin:0}
+.cmd{display:flex;align-items:stretch;gap:0;margin-top:2px;border:2px solid var(--ink)}
+.cmd code{flex:1;padding:8px 10px;background:var(--fill);font:700 .92em/1.5 var(--mono);word-break:break-all}
+.cmd button{min-width:6.5em;min-height:44px;padding:0 12px;border-left:2px solid var(--ink);font:400 calc(var(--fs) * 10 / 14)/1 var(--px);letter-spacing:.04em;text-transform:uppercase;text-align:center}
+.cmd button:hover,.cmd button:focus-visible{background:var(--ink);color:var(--paper);outline:none}
+.note{margin:6px 0 0;color:var(--mid);font-size:.92em}
+
+/* 3 착수한 에픽: 접지 않는다. 상태는 색이 아니라 라벨이다 */
+.epics{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;align-items:start}
+.epic{border:2px solid var(--ink)}
+.epic header{display:flex;align-items:baseline;gap:8px;padding:9px 10px 7px}
+.epic .pj{flex:none;max-width:40%;font-size:calc(var(--fs) * 9 / 14);color:var(--mid)}
+.epic .pj.ko{font-size:calc(var(--fs) * 11 / 14)}
+.epic header b{flex:1;font-weight:800;line-height:1.4}
+.epic .pg{flex:none;font-size:calc(var(--fs) * 10 / 14);font-variant-numeric:tabular-nums;white-space:nowrap}
+.prog{height:8px;margin:0 10px 9px;background:conic-gradient(at 1px 1px,transparent 75%,var(--ink) 0) 0 0/3px 3px}
+.prog span{display:block;height:100%;background:var(--ink)}
+.tasks{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink);font-size:.94em}
+.tasks li{display:grid;grid-template-columns:3.4em minmax(0,1fr);gap:8px;margin:0;padding:7px 10px;border-bottom:1px solid var(--faint)}
+.tasks li:last-child{border-bottom:0}
+.tasks .st{align-self:start;justify-self:start;padding:0 3px;font:400 calc(var(--fs) * 9 / 14)/1.9 var(--px);letter-spacing:.04em}
+.tasks .now .st{background:var(--ink);color:var(--paper)}
+.tasks .now .tt{font-weight:800}
+.tasks .open{background:var(--fill)}
+.tasks .open .tt{font-weight:700}
+.tasks .done{color:var(--mid)}
+.tasks .nx{display:block;margin-top:2px;font-size:.92em;line-height:1.55}
+.tasks .nx b{margin-right:6px}
+.epic .un{margin:0;padding:7px 10px;border-top:2px solid var(--ink);font-size:.9em}
+
+/* 4 손대지 않은 에픽: 접은 줄 */
+.fold{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 24px}
+.fold section{margin:0}
+.fl{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink)}
+.fl li{display:flex;align-items:baseline;gap:8px;margin:0;padding:7px 10px;border-bottom:1px solid var(--faint);font-size:.94em}
+.fl li:last-child{border-bottom:0}
+.fl .c{margin-left:auto;flex:none;font:400 calc(var(--fs) * 9 / 14)/1 var(--px);letter-spacing:.04em;text-transform:uppercase;color:var(--mid);font-variant-numeric:tabular-nums}
+
+/* 5 아래 막대: 제안함, 덤프 칸, 내려놓은 task의 단추. 누르면 막대 위에 목록이 펼쳐진다 */
+footer.bar{position:sticky;bottom:0;z-index:2;gap:0;padding:0;border-top:2px solid var(--ink)}
+.keys{display:flex;align-self:stretch}
+.key{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-right:2px solid var(--ink);font:inherit;letter-spacing:inherit;text-transform:inherit}
+.key:hover,.key:focus-visible,.key[aria-expanded=true]{background:var(--ink);color:var(--paper);outline:none}
+.status{display:flex;align-items:center;gap:10px;padding:0 16px;color:var(--mid);font-size:calc(var(--fs) * 9 / 14);white-space:nowrap}
+.status .ko{font-size:calc(var(--fs) * 12 / 14)}
+.sheet{position:absolute;left:0;right:0;bottom:100%;max-height:min(62vh,560px);overflow:auto;padding:18px 16px 20px;border-top:2px solid var(--ink);background:var(--paper);font:500 var(--fs)/1.65 var(--ko);letter-spacing:0;text-transform:none;color:var(--ink)}
+.sheet .inner{max-width:1208px;margin:0 auto}
+.prop>li,.park>li{padding:8px 10px}
+.prop .meta,.park .meta{display:block;color:var(--mid);font-size:.88em}
+.park>li{display:grid;grid-template-columns:3.6em minmax(0,1fr);gap:8px}
+.park .tag{display:inline-block;margin-left:8px;padding:0 6px;border:2px solid var(--ink);font-size:.82em;font-weight:700;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:10px 0;list-style:none;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink)}
+.chips li{margin:0;padding:2px 8px;border:2px solid var(--ink);white-space:nowrap}
+
+.notice{margin:0 0 20px;padding:10px 12px;border:2px dashed var(--ink)}
+
+@media (max-width:760px){
+  .trail{grid-template-columns:max-content minmax(0,1fr)}
+  .trail>li{grid-template-columns:subgrid;row-gap:0;padding:6px 10px}
+  .trail .from,.trail .to,.trail .why{grid-column:2}
+  .trail .arrow{grid-column:1;justify-self:end}
+  .row{grid-template-columns:3.6em minmax(0,1fr);padding:6px 10px}
+  .row .nx{grid-column:2}
+  .fold{grid-template-columns:minmax(0,1fr)}
+  .key{padding:0 10px}
+}
+@media (max-width:520px){
+  main{padding-top:18px}
+  section{margin-bottom:28px}
+  .epics{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <span>koguma</span><span class="gap"></span>
+  <span class="warn ko" id="warn" hidden>닿지 못함</span>
+  <span class="sort num" id="sort">to sort --</span>
+  <time class="num" id="clock"></time>
+</header>
+<main id="main" aria-live="off"><p class="note">보드를 읽는 중입니다.</p></main>
+<footer class="bar" id="foot">
+  <div class="keys" id="keys"></div>
+  <span class="gap"></span>
+  <span class="status" id="status"></span>
+  <div class="sheet" id="sheet" hidden></div>
+</footer>
+<script src="board.js"></script>
+</body>
+</html>

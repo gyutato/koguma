@@ -1,0 +1,802 @@
+{
+ "rev": 917,
+ "generated_at": "2026-12-16T05:52:00.000Z",
+ "host": "mac",
+ "n": {
+  "total": 16,
+  "open": 8,
+  "proposals": 6,
+  "unassigned": 2,
+  "stale_park": 2
+ },
+ "now": {
+  "kind": "task",
+  "project": "사내-온보딩",
+  "epic": "신규 입사자 안내 문서 손보기",
+  "task": "계정 발급 절차를 한 장으로 정리하고 담당자별 연락처까지 표로 묶기",
+  "epic_id": "e4",
+  "task_id": "t40",
+  "session_id": "00000028-1111-4222-8333-000000000028",
+  "since": "2026-12-16T05:48:00.000Z"
+ },
+ "last_board_task": null,
+ "trail": [
+  {
+   "id": "s40",
+   "at": "2026-12-16T05:48:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "task",
+    "project": "qua",
+    "epic": "장기 task 추적기",
+    "task": "hook 응답 시간 재기"
+   },
+   "to": {
+    "kind": "task",
+    "project": "사내-온보딩",
+    "epic": "신규 입사자 안내 문서 손보기",
+    "task": "계정 발급 절차를 한 장으로 정리하고 담당자별 연락처까지 표로 묶기"
+   },
+   "reason": null,
+   "reason_source": null
+  },
+  {
+   "id": "s39",
+   "at": "2026-12-16T05:27:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "task",
+    "project": "olivvy",
+    "epic": "블로그 번역글 세 번째: 긴 제목이 두 줄로 넘어가는 경우를 확인하는 에픽",
+    "task": "초벌 번역"
+   },
+   "to": {
+    "kind": "task",
+    "project": "qua",
+    "epic": "장기 task 추적기",
+    "task": "hook 응답 시간 재기"
+   },
+   "reason": null,
+   "reason_source": "none"
+  },
+  {
+   "id": "s38",
+   "at": "2026-12-16T04:40:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "task",
+    "project": "qua",
+    "epic": "장기 task 추적기",
+    "task": "sqlite 추적기 구상"
+   },
+   "to": {
+    "kind": "task",
+    "project": "olivvy",
+    "epic": "블로그 번역글 세 번째: 긴 제목이 두 줄로 넘어가는 경우를 확인하는 에픽",
+    "task": "초벌 번역"
+   },
+   "reason": "번역 마감이 오늘이라",
+   "reason_source": "inferred"
+  },
+  {
+   "id": "s37",
+   "at": "2026-12-16T04:12:00.000Z",
+   "kind": "return",
+   "from": {
+    "kind": "off_board",
+    "project": null,
+    "epic": null,
+    "task": null,
+    "label": "회의록 자동 요약"
+   },
+   "to": {
+    "kind": "task",
+    "project": "qua",
+    "epic": "장기 task 추적기",
+    "task": "sqlite 추적기 구상"
+   },
+   "reason": null,
+   "reason_source": null
+  },
+  {
+   "id": "s36",
+   "at": "2026-12-16T03:47:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "task",
+    "project": "rest-api",
+    "epic": "코드베이스 개선",
+    "task": "trace 추적"
+   },
+   "to": {
+    "kind": "off_board",
+    "project": null,
+    "epic": null,
+    "task": null,
+    "label": "회의록 자동 요약"
+   },
+   "reason": null,
+   "reason_source": null
+  },
+  {
+   "id": "s35",
+   "at": "2026-12-16T02:12:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "task",
+    "project": "rest-api",
+    "epic": "코드베이스 개선",
+    "task": "정의 정리"
+   },
+   "to": {
+    "kind": "task",
+    "project": "rest-api",
+    "epic": "코드베이스 개선",
+    "task": "trace 추적"
+   },
+   "reason": "정의를 쓰다 보니 trace가 먼저 필요",
+   "reason_source": "inferred"
+  },
+  {
+   "id": "s34",
+   "at": "2026-12-16T00:42:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "task",
+    "project": "사내-온보딩",
+    "epic": "신규 입사자 안내 문서 손보기",
+    "task": "첫 주 일정표"
+   },
+   "to": {
+    "kind": "task",
+    "project": "rest-api",
+    "epic": "코드베이스 개선",
+    "task": "정의 정리"
+   },
+   "reason": "리뷰 요청이 와서",
+   "reason_source": "asked"
+  },
+  {
+   "id": "s33",
+   "at": "2026-12-15T23:52:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "unassigned",
+    "project": "rest-api",
+    "epic": "코드베이스 개선",
+    "task": null
+   },
+   "to": {
+    "kind": "task",
+    "project": "사내-온보딩",
+    "epic": "신규 입사자 안내 문서 손보기",
+    "task": "첫 주 일정표"
+   },
+   "reason": "오전 회의 전에 끝내려고",
+   "reason_source": "inferred"
+  },
+  {
+   "id": "s32",
+   "at": "2026-12-15T20:52:00.000Z",
+   "kind": "start",
+   "from": null,
+   "to": {
+    "kind": "unassigned",
+    "project": "rest-api",
+    "epic": "코드베이스 개선",
+    "task": null
+   },
+   "reason": null,
+   "reason_source": null
+  },
+  {
+   "id": "s31",
+   "at": "2026-12-15T04:52:00.000Z",
+   "kind": "switch",
+   "from": {
+    "kind": "task",
+    "project": "visioner-report",
+    "epic": "전환 원인 규칙 정리",
+    "task": "현재 구조 파악"
+   },
+   "to": {
+    "kind": "task",
+    "project": "visioner-report",
+    "epic": "전환 원인 규칙 정리",
+    "task": "규칙 추가"
+   },
+   "reason": "직접 해 봐야 구조가 보일 것 같아서",
+   "reason_source": "inferred"
+  },
+  {
+   "id": "s30",
+   "at": "2026-12-15T02:52:00.000Z",
+   "kind": "return",
+   "from": {
+    "kind": "task",
+    "project": "qua",
+    "epic": "장기 task 추적기",
+    "task": "sqlite 추적기 구상"
+   },
+   "to": {
+    "kind": "task",
+    "project": "visioner-report",
+    "epic": "전환 원인 규칙 정리",
+    "task": "현재 구조 파악"
+   },
+   "reason": null,
+   "reason_source": null
+  },
+  {
+   "id": "s29",
+   "at": "2026-12-13T04:32:00.000Z",
+   "kind": "start",
+   "from": null,
+   "to": {
+    "kind": "task",
+    "project": "qua",
+    "epic": "장기 task 추적기",
+    "task": "sqlite 추적기 구상"
+   },
+   "reason": null,
+   "reason_source": null
+  }
+ ],
+ "left_open": [
+  {
+   "task_id": "t21",
+   "project": "qua",
+   "epic": "장기 task 추적기",
+   "epic_id": "e3",
+   "title": "hook 응답 시간 재기",
+   "left_at": "2026-12-16T05:48:00.000Z",
+   "next_step": "입력 100건으로 hook prompt의 p95를 재기",
+   "next_why": "100ms 목표를 넘는지 먼저 알아야 함",
+   "return": {
+    "host": "mac",
+    "here": true,
+    "session_id": "00000015-1111-4222-8333-000000000015",
+    "command": "cd '/Users/me/work/qua' && claude --resume 00000015-1111-4222-8333-000000000015"
+   }
+  },
+  {
+   "task_id": "t31",
+   "project": "olivvy",
+   "epic": "블로그 번역글 세 번째: 긴 제목이 두 줄로 넘어가는 경우를 확인하는 에픽",
+   "epic_id": "e5",
+   "title": "초벌 번역",
+   "left_at": "2026-12-16T05:27:00.000Z",
+   "next_step": "원문 3장의 두 번째 절부터 이어서 옮기되, 용어표에 없는 단어는 따로 적어 두고 마지막에 한꺼번에 정하기",
+   "next_why": "용어를 중간에 바꾸면 앞부분을 다시 고쳐야 함",
+   "return": {
+    "host": "mac",
+    "here": true,
+    "session_id": "0000001f-1111-4222-8333-00000000001f",
+    "command": "cd '/Users/me/work/olivvy' && claude --resume 0000001f-1111-4222-8333-00000000001f"
+   }
+  },
+  {
+   "task_id": "t7",
+   "project": "qua",
+   "epic": "장기 task 추적기",
+   "epic_id": "e3",
+   "title": "sqlite 추적기 구상",
+   "left_at": "2026-12-16T04:40:00.000Z",
+   "next_step": "상태 표 초안을 한 장으로 적기",
+   "next_why": "보드와 겹치는 범위부터 갈라야 함",
+   "return": {
+    "host": "vm",
+    "here": false,
+    "session_id": "00000007-1111-4222-8333-000000000007",
+    "command": null
+   }
+  },
+  {
+   "task_id": "t4",
+   "project": "rest-api",
+   "epic": "코드베이스 개선",
+   "epic_id": "e1",
+   "title": "trace 추적",
+   "left_at": "2026-12-16T03:47:00.000Z",
+   "next_step": "요청 한 건의 경로를 끝까지 따라가기",
+   "next_why": "어디서 끊기는지 알아야 정의를 정리할 수 있음",
+   "return": {
+    "host": "mac",
+    "here": true,
+    "session_id": "00000004-1111-4222-8333-000000000004",
+    "command": "cd '/Users/me/work/rest-api' && claude --resume 00000004-1111-4222-8333-000000000004"
+   }
+  },
+  {
+   "task_id": "t5",
+   "project": "rest-api",
+   "epic": "코드베이스 개선",
+   "epic_id": "e1",
+   "title": "정의 정리",
+   "left_at": "2026-12-16T02:12:00.000Z",
+   "next_step": "용어 다섯 개의 정의를 한 줄씩 적기",
+   "next_why": "trace에서 쓰는 이름과 맞춰야 함",
+   "return": {
+    "host": "mac",
+    "here": true,
+    "session_id": "00000005-1111-4222-8333-000000000005",
+    "command": "cd '/Users/me/work/rest-api' && claude --resume 00000005-1111-4222-8333-000000000005"
+   }
+  },
+  {
+   "task_id": "t41",
+   "project": "사내-온보딩",
+   "epic": "신규 입사자 안내 문서 손보기",
+   "epic_id": "e4",
+   "title": "첫 주 일정표",
+   "left_at": "2026-12-16T00:42:00.000Z",
+   "next_step": "요일별 일정 칸을 먼저 비워 두고 채우기",
+   "next_why": null,
+   "return": null
+  },
+  {
+   "task_id": "t13",
+   "project": "visioner-report",
+   "epic": "전환 원인 규칙 정리",
+   "epic_id": "e2",
+   "title": "규칙 추가",
+   "left_at": "2026-12-15T04:52:00.000Z",
+   "next_step": "새 규칙 하나를 끝까지 넣어 보기",
+   "next_why": "절차를 문서로 쓰기 전에 한 번 해 봐야 함",
+   "return": {
+    "host": "vm",
+    "here": false,
+    "session_id": "0000000d-1111-4222-8333-00000000000d",
+    "command": null
+   }
+  },
+  {
+   "task_id": "t10",
+   "project": "visioner-report",
+   "epic": "전환 원인 규칙 정리",
+   "epic_id": "e2",
+   "title": "현재 구조 파악",
+   "left_at": "2026-12-13T04:32:00.000Z",
+   "next_step": "규칙이 적용되는 순서를 그림으로 그리기",
+   "next_why": "순서를 모르면 새 규칙을 어디에 넣을지 정할 수 없음",
+   "return": {
+    "host": "vm",
+    "here": false,
+    "session_id": "0000000a-1111-4222-8333-00000000000a",
+    "command": null
+   }
+  }
+ ],
+ "doing": [
+  {
+   "epic_id": "e1",
+   "project": "rest-api",
+   "title": "코드베이스 개선",
+   "done_when": "trace, 정의, 문서, harness 설계가 각각 한 장씩 남는다",
+   "split_done": true,
+   "progress": {
+    "done": 1,
+    "total": 6
+   },
+   "unassigned": 1,
+   "tasks": [
+    {
+     "task_id": "t3",
+     "title": "설계 방향 정리",
+     "state": "done",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    },
+    {
+     "task_id": "t4",
+     "title": "trace 추적",
+     "state": "open",
+     "next_step": "요청 한 건의 경로를 끝까지 따라가기",
+     "next_why": "어디서 끊기는지 알아야 정의를 정리할 수 있음",
+     "resume_when": null
+    },
+    {
+     "task_id": "t5",
+     "title": "정의 정리",
+     "state": "open",
+     "next_step": "용어 다섯 개의 정의를 한 줄씩 적기",
+     "next_why": "trace에서 쓰는 이름과 맞춰야 함",
+     "resume_when": null
+    },
+    {
+     "task_id": "t14",
+     "title": "로그 포맷 조사",
+     "state": "park",
+     "next_step": "기존 로그 세 종류의 필드를 표로 비교",
+     "next_why": "통일할 기준이 필요함",
+     "resume_when": "trace 추적이 끝나면"
+    },
+    {
+     "task_id": "t6",
+     "title": "문서화",
+     "state": "todo",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    },
+    {
+     "task_id": "t11",
+     "title": "harness 설계",
+     "state": "todo",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    }
+   ]
+  },
+  {
+   "epic_id": "e4",
+   "project": "사내-온보딩",
+   "title": "신규 입사자 안내 문서 손보기",
+   "done_when": "다음 입사자가 문서만 보고 첫 주를 보낸다",
+   "split_done": true,
+   "progress": {
+    "done": 0,
+    "total": 3
+   },
+   "unassigned": 0,
+   "tasks": [
+    {
+     "task_id": "t40",
+     "title": "계정 발급 절차를 한 장으로 정리하고 담당자별 연락처까지 표로 묶기",
+     "state": "now",
+     "next_step": "보안팀 담당자 연락처 확인",
+     "next_why": "표의 빈칸이 거기뿐임",
+     "resume_when": null
+    },
+    {
+     "task_id": "t41",
+     "title": "첫 주 일정표",
+     "state": "open",
+     "next_step": "요일별 일정 칸을 먼저 비워 두고 채우기",
+     "next_why": null,
+     "resume_when": null
+    },
+    {
+     "task_id": "t42",
+     "title": "FAQ 정리",
+     "state": "todo",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    }
+   ]
+  },
+  {
+   "epic_id": "e3",
+   "project": "qua",
+   "title": "장기 task 추적기",
+   "done_when": "MVP를 일주일 써 본다",
+   "split_done": false,
+   "progress": {
+    "done": null,
+    "total": 4
+   },
+   "unassigned": 0,
+   "tasks": [
+    {
+     "task_id": "t7",
+     "title": "sqlite 추적기 구상",
+     "state": "open",
+     "next_step": "상태 표 초안을 한 장으로 적기",
+     "next_why": "보드와 겹치는 범위부터 갈라야 함",
+     "resume_when": null
+    },
+    {
+     "task_id": "t21",
+     "title": "hook 응답 시간 재기",
+     "state": "open",
+     "next_step": "입력 100건으로 hook prompt의 p95를 재기",
+     "next_why": "100ms 목표를 넘는지 먼저 알아야 함",
+     "resume_when": null
+    },
+    {
+     "task_id": "t22",
+     "title": "기존 칸반 데이터 옮기기",
+     "state": "park",
+     "next_step": "카드 열두 장을 에픽으로 묶기",
+     "next_why": "끝의 조건이 없는 카드가 많음",
+     "resume_when": "보드를 일주일 써 본 뒤"
+    },
+    {
+     "task_id": "t8",
+     "title": "skill 두 벌 정리",
+     "state": "todo",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    }
+   ]
+  },
+  {
+   "epic_id": "e5",
+   "project": "olivvy",
+   "title": "블로그 번역글 세 번째: 긴 제목이 두 줄로 넘어가는 경우를 확인하는 에픽",
+   "done_when": "번역글이 사이트에 올라간다",
+   "split_done": true,
+   "progress": {
+    "done": 1,
+    "total": 4
+   },
+   "unassigned": 1,
+   "tasks": [
+    {
+     "task_id": "t30",
+     "title": "원문 읽기",
+     "state": "done",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    },
+    {
+     "task_id": "t31",
+     "title": "초벌 번역",
+     "state": "open",
+     "next_step": "원문 3장의 두 번째 절부터 이어서 옮기되, 용어표에 없는 단어는 따로 적어 두고 마지막에 한꺼번에 정하기",
+     "next_why": "용어를 중간에 바꾸면 앞부분을 다시 고쳐야 함",
+     "resume_when": null
+    },
+    {
+     "task_id": "t32",
+     "title": "그림 다시 그리기",
+     "state": "park",
+     "next_step": "도표 두 장을 SVG로 옮기기",
+     "next_why": "원문 그림은 색이 있어 그대로 못 씀",
+     "resume_when": "초벌 번역이 끝나면"
+    },
+    {
+     "task_id": "t33",
+     "title": "교정",
+     "state": "todo",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    }
+   ]
+  },
+  {
+   "epic_id": "e2",
+   "project": "visioner-report",
+   "title": "전환 원인 규칙 정리",
+   "done_when": "규칙 추가 절차가 문서 한 장으로 남는다",
+   "split_done": true,
+   "progress": {
+    "done": 1,
+    "total": 4
+   },
+   "unassigned": 0,
+   "tasks": [
+    {
+     "task_id": "t10",
+     "title": "현재 구조 파악",
+     "state": "open",
+     "next_step": "규칙이 적용되는 순서를 그림으로 그리기",
+     "next_why": "순서를 모르면 새 규칙을 어디에 넣을지 정할 수 없음",
+     "resume_when": null
+    },
+    {
+     "task_id": "t12",
+     "title": "문서화",
+     "state": "park",
+     "next_step": "목차부터 적기",
+     "next_why": "무엇을 적을지부터 정해야 함",
+     "resume_when": "구조 파악이 끝나면"
+    },
+    {
+     "task_id": "t13",
+     "title": "규칙 추가",
+     "state": "open",
+     "next_step": "새 규칙 하나를 끝까지 넣어 보기",
+     "next_why": "절차를 문서로 쓰기 전에 한 번 해 봐야 함",
+     "resume_when": null
+    },
+    {
+     "task_id": "t15",
+     "title": "회귀 테스트 묶음",
+     "state": "done",
+     "next_step": null,
+     "next_why": null,
+     "resume_when": null
+    }
+   ]
+  }
+ ],
+ "todo": [
+  {
+   "epic_id": "e8",
+   "project": "olivvy",
+   "title": "보드 2차: 정리 절차",
+   "task_count": 0
+  },
+  {
+   "epic_id": "e10",
+   "project": "rest-api",
+   "title": "배포 파이프라인 캐시 손보기",
+   "task_count": 2
+  }
+ ],
+ "backlog": [
+  {
+   "epic_id": "e6",
+   "project": "agent-vm",
+   "title": "agent-vm 정리",
+   "task_count": 0
+  },
+  {
+   "epic_id": "e7",
+   "project": "olivvy",
+   "title": "사이트 새 글",
+   "task_count": 1
+  },
+  {
+   "epic_id": "e11",
+   "project": "사내-온보딩",
+   "title": "멘토 가이드 초안",
+   "task_count": 0
+  }
+ ],
+ "done": [
+  {
+   "epic_id": "e9",
+   "project": "olivvy",
+   "title": "olivvy 칸반 artifact",
+   "progress": {
+    "done": 4,
+    "total": 4
+   },
+   "closed_at": "2026-12-15T04:52:00.000Z"
+  },
+  {
+   "epic_id": "e12",
+   "project": "qua",
+   "title": "worker brief 형식 통일",
+   "progress": {
+    "done": 3,
+    "total": 3
+   },
+   "closed_at": "2026-12-14T03:52:00.000Z"
+  }
+ ],
+ "proposals": [
+  {
+   "id": "r10",
+   "text": "북마크 요약 알림 봇",
+   "kind": "epic",
+   "source": "off_board",
+   "epic": null,
+   "project": null,
+   "created_at": "2026-12-16T05:22:00.000Z"
+  },
+  {
+   "id": "r11",
+   "text": "인증 실패 응답 코드 정리",
+   "kind": "task",
+   "source": "unassigned",
+   "epic": "코드베이스 개선",
+   "project": "rest-api",
+   "created_at": "2026-12-16T02:32:00.000Z"
+  },
+  {
+   "id": "r12",
+   "text": "표지 생성기에 방향 하나 더",
+   "kind": "task",
+   "source": "unassigned",
+   "epic": "블로그 번역글 세 번째: 긴 제목이 두 줄로 넘어가는 경우를 확인하는 에픽",
+   "project": "olivvy",
+   "created_at": "2026-12-15T23:12:00.000Z"
+  },
+  {
+   "id": "r13",
+   "text": "회의록 자동 요약",
+   "kind": "epic",
+   "source": "found",
+   "epic": null,
+   "project": null,
+   "created_at": "2026-12-16T03:47:00.000Z"
+  },
+  {
+   "id": "r14",
+   "text": "알고리즘 주 3회 풀기",
+   "kind": "epic",
+   "source": "dump",
+   "epic": null,
+   "project": null,
+   "created_at": "2026-12-14T20:32:00.000Z"
+  },
+  {
+   "id": "r15",
+   "text": "사이드 프로젝트 아이디어 정리하기: 긴 제안 문구가 80자 가까이 되면 줄이 어떻게 넘어가는지 확인하는 줄",
+   "kind": "epic",
+   "source": "user",
+   "epic": null,
+   "project": null,
+   "created_at": "2026-12-12T01:52:00.000Z"
+  }
+ ],
+ "dump": [
+  {
+   "id": "d1",
+   "text": "북마크읽기"
+  },
+  {
+   "id": "d2",
+   "text": "알고리즘풀기"
+  },
+  {
+   "id": "d3",
+   "text": "타입 강의 듣기"
+  },
+  {
+   "id": "d4",
+   "text": "영어 뉴스레터"
+  },
+  {
+   "id": "d5",
+   "text": "키보드 펌웨어"
+  },
+  {
+   "id": "d6",
+   "text": "사진 정리"
+  },
+  {
+   "id": "d7",
+   "text": "읽을 논문 목록"
+  }
+ ],
+ "parked": [
+  {
+   "task_id": "t14",
+   "project": "rest-api",
+   "epic": "코드베이스 개선",
+   "title": "로그 포맷 조사",
+   "parked_at": "2026-12-04T05:52:00.000Z",
+   "stale": true,
+   "next_step": "기존 로그 세 종류의 필드를 표로 비교",
+   "resume_when": "trace 추적이 끝나면"
+  },
+  {
+   "task_id": "t32",
+   "project": "olivvy",
+   "epic": "블로그 번역글 세 번째: 긴 제목이 두 줄로 넘어가는 경우를 확인하는 에픽",
+   "title": "그림 다시 그리기",
+   "parked_at": "2026-12-07T05:52:00.000Z",
+   "stale": true,
+   "next_step": "도표 두 장을 SVG로 옮기기",
+   "resume_when": "초벌 번역이 끝나면"
+  },
+  {
+   "task_id": "t22",
+   "project": "qua",
+   "epic": "장기 task 추적기",
+   "title": "기존 칸반 데이터 옮기기",
+   "parked_at": "2026-12-13T05:52:00.000Z",
+   "stale": false,
+   "next_step": "카드 열두 장을 에픽으로 묶기",
+   "resume_when": "보드를 일주일 써 본 뒤"
+  },
+  {
+   "task_id": "t12",
+   "project": "visioner-report",
+   "epic": "전환 원인 규칙 정리",
+   "title": "문서화",
+   "parked_at": "2026-12-14T05:52:00.000Z",
+   "stale": false,
+   "next_step": "목차부터 적기",
+   "resume_when": "구조 파악이 끝나면"
+  }
+ ],
+ "counts": {
+  "proposals": 6,
+  "dump": 7,
+  "parked": 4,
+  "todo": 2,
+  "backlog": 3,
+  "done": 2
+ }
+}

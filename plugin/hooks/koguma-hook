@@ -1,0 +1,18 @@
+#!/bin/sh
+# Claude Code hook의 진입: koguma를 찾아 `koguma hook <이름>`을 부른다.
+# 무슨 일이 있어도 exit 0으로 끝낸다. exit 2는 사용자의 입력을 막고 지운다(NFR-12).
+# 찾는 순서: PATH, ~/.local/bin/koguma(install.sh가 만드는 link), 이 plugin을 담은 repo의 bin/koguma.js(--plugin-dir로 개발할 때).
+# 찾은 것을 KOGUMA_CMD로 넘겨, hook이 agent에게 줄 명령도 같은 것을 쓰게 한다.
+[ "$KOGUMA_INNER" = 1 ] && exit 0
+if command -v koguma >/dev/null 2>&1; then
+  KOGUMA_CMD=koguma
+elif [ -x "$HOME/.local/bin/koguma" ]; then
+  KOGUMA_CMD="$HOME/.local/bin/koguma"
+elif [ -n "$CLAUDE_PLUGIN_ROOT" ] && [ -x "$CLAUDE_PLUGIN_ROOT/../bin/koguma.js" ]; then
+  KOGUMA_CMD="$(cd "$CLAUDE_PLUGIN_ROOT/.." && pwd)/bin/koguma.js"
+else
+  exit 0
+fi
+export KOGUMA_CMD
+"$KOGUMA_CMD" hook "$1" 2>/dev/null
+exit 0

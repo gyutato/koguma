@@ -1,0 +1,5 @@
+{
+  "name": "koguma",
+  "version": "0.1.0",
+  "description": "고구마수확기(koguma): 세션에 입력할 때마다 전환을 잡아 벌여 둔 일을 기록하는 보드. 정리 대화는 /koguma:sort"
+}

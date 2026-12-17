@@ -1,0 +1,2028 @@
+{
+  "requirements": [
+    {
+      "id": "FR-01",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "프로젝트 아래에 에픽을, 에픽 아래에 task를 여러 개 둔다.",
+      "status": "done",
+      "how": "project, epic, task 세 표가 참조로 이어진다. 에픽은 반드시 프로젝트에 속하고(없으면 이름으로 만든다) task는 반드시 에픽에 속한다.",
+      "gap": "",
+      "evidence": [
+        "src/schema.sql:5",
+        "src/schema.sql:8",
+        "src/schema.sql:15",
+        "src/board.js:110",
+        "test/edit.test.js:32"
+      ]
+    },
+    {
+      "id": "FR-02",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "에픽 상태는 Backlog, Todo, Doing, Done, 버림. Backlog와 Todo는 사용자가, Doing과 Done은 FR-17로.",
+      "status": "done",
+      "how": "status는 다섯 값으로 제한된다. Backlog와 Todo는 epic add와 epic move(그 둘 사이만)로 정하고, Doing은 세션이 도착할 때, Done은 epic done으로 정해진다.",
+      "gap": "",
+      "evidence": [
+        "src/schema.sql:11",
+        "src/ops/edit.js:240",
+        "src/board.js:287",
+        "test/edit.test.js:186"
+      ]
+    },
+    {
+      "id": "FR-03",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "task 상태는 시작 전, 하는 중, 하다 맒, 내려놓음, 완료, 버림 중 하나다.",
+      "status": "done",
+      "how": "state는 todo, now, open, park, done, drop 여섯 값으로 제한된다.",
+      "gap": "",
+      "evidence": [
+        "src/schema.sql:18",
+        "test/edit.test.js:66"
+      ]
+    },
+    {
+      "id": "FR-04",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "task마다 다음 행동과 이유 한 줄. 덮어쓰고, 경과 대신 작업한 세션 목록만 보관한다.",
+      "status": "done",
+      "how": "next_step(80자)과 next_why(60자)를 덮어쓰고 직전 값 하나만 prev_next에 둔다. task_session이 task마다 작업한 세션 목록을 남기고 내용은 담지 않는다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:135",
+        "src/schema.sql:38",
+        "test/session.test.js:518"
+      ]
+    },
+    {
+      "id": "FR-05",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "프로젝트, 에픽, task의 추가, 수정, 이동, 버림은 사용자(앱)와 정리 대화만 한다.",
+      "status": "differs",
+      "how": "편집용 명령은 사용자가 CLI로, 또는 정리 대화(/koguma:sort)가 부른다. 작업 세션이 쓰지 못하게 하는 것은 규칙(session.md)의 문장뿐이다(Q-10 관례).",
+      "gap": "사용자의 편집 경로가 앱이 아니라 CLI다(앱 편집은 MVP에서 뺌). 명령이 작업 세션의 편집을 거부하지는 않는다.",
+      "evidence": [
+        "src/ops/edit.js:1",
+        "plugin/rules/session.md:55",
+        "docs/contract.md:15"
+      ]
+    },
+    {
+      "id": "FR-06",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "작업 세션이 쓰는 것은 자기 연결, 자기 task의 다음 행동, 완료, 내려놓음, 사유, 제안, 채택뿐.",
+      "status": "done",
+      "how": "세션용 명령은 session bind, task next/done/park, switch reason, propose, proposal adopt --session, epic done --session이다. task next/done/park는 그 세션이 연결된 task에만 작동한다. 시작 전 task의 다음 행동은 task add --next로 만든 쪽이 적는다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/session.js:22",
+        "src/ops/session.js:262",
+        "src/ops/session.js:270",
+        "src/ops/session.js:283",
+        "src/ops/edit.js:272"
+      ]
+    },
+    {
+      "id": "FR-07",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "어떤 세션이든 새 일을 제안함에 한 줄로 남긴다. 채택 전에는 에픽이나 task가 아니다.",
+      "status": "done",
+      "how": "koguma propose가 세션이 있으면 source found, 없으면 user로 제안을 넣는다. 제안은 proposal 표에만 있고 채택해야 에픽이나 task가 생긴다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/session.js:303",
+        "test/session.test.js:546"
+      ]
+    },
+    {
+      "id": "FR-08",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "제안의 채택, 덤프로 보냄, 버림은 사용자와 정리 대화가. 작업 세션은 FR-52 채택만.",
+      "status": "done",
+      "how": "편집용 proposal adopt, dump, drop이 있다. --session이 붙은 adopt는 그 세션이 낸 제안만 받고, 아니면 not_allowed다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/session.js:177",
+        "src/ops/edit.js:148",
+        "src/ops/edit.js:318",
+        "src/ops/edit.js:327",
+        "test/session.test.js:366",
+        "test/edit.test.js:378"
+      ]
+    },
+    {
+      "id": "FR-09",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "덤프 칸은 쉼표로 구분한 텍스트. 전부 보이고, 지우거나 끝이 있는 일 하나를 제안함에.",
+      "status": "done",
+      "how": "dump add가 쉼표(전각 쉼표 포함)로 나눠 항목마다 80자 제한으로 넣는다. dump remove로 지우고, dump propose는 떼어 낸 한 줄을 제안(source dump)으로 넣으며 덤프 항목은 남긴다. 보드 창 아래 막대의 Dump를 누르면 전부 보인다(읽기만).",
+      "gap": "",
+      "evidence": [
+        "src/ops/edit.js:335",
+        "src/ops/edit.js:350",
+        "src/ops/edit.js:361",
+        "app/renderer/board.js:216",
+        "test/edit.test.js:392"
+      ]
+    },
+    {
+      "id": "FR-10",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "앱은 Doing 에픽을 접지 않고 task, 상태, 진척, 다음 행동을 보인다. 하다 만 task와 전환이 위.",
+      "status": "done",
+      "how": "보드 창이 위에서부터 최근 전환(앞 5건), 하다 만 task(줄 전체 반전), Doing 카드(task, 상태 라벨, 진척, 다음 행동과 왜 또는 계기), 접은 Todo, Backlog, Done을 보인다. T4가 fixture로 띄워 스크린샷으로 확인했다.",
+      "gap": "",
+      "evidence": [
+        "app/renderer/board.js:254",
+        "app/renderer/board.js:155",
+        "src/ops/read.js:114",
+        "test/read.test.js:68",
+        "20261216-ptm-mvp.T4.report.md:41"
+      ]
+    },
+    {
+      "id": "FR-11",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "앱에서 에픽과 task를 추가, 편집, 이동, 삭제하고 완료, 내려놓음, 버림으로 바꾼다.",
+      "status": "not_built",
+      "how": "보드 창은 읽기 전용이다(펼치기, 복사, 목록 열기만). 같은 일은 CLI 편집 명령(epic, task의 add, edit, set, delete)과 정리 대화로 한다.",
+      "gap": "MVP에서 뺌.",
+      "evidence": [
+        "app/main.js:2",
+        "docs/contract.md:15",
+        "src/ops/edit.js:307"
+      ]
+    },
+    {
+      "id": "FR-12",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "세션이 바꾼 내용이 열려 있는 앱과 메뉴 막대에 곧바로 보인다.",
+      "status": "done",
+      "how": "쓰기 transaction마다 meta.rev가 오르고 koguma watch가 0.4초 간격으로 보다가 바뀌면 한 줄을 낸다. 앱은 그 줄마다, 그리고 5초마다 view를 다시 읽는다. 임시 저장소에서 watch가 쓰기 뒤 rev 0에서 1로 한 줄을 더 내는 것을 이번에 확인했다.",
+      "gap": "",
+      "evidence": [
+        "src/db.js:63",
+        "src/cli.js:62",
+        "app/main.js:74",
+        "app/main.js:229",
+        "20261216-ptm-mvp.T4.report.md:48"
+      ]
+    },
+    {
+      "id": "FR-13",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "보드 전체를 파일로 내보내고 다시 가져올 수 있다.",
+      "status": "done",
+      "how": "export가 원본의 표 전부와 AUTOINCREMENT 순번을 JSON 한 묶음으로 쓰고, import는 비어 있는 원본에만 넣는다. local.db(작업 폴더, transcript 경로)는 넣지 않는다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/transfer.js:18",
+        "src/ops/transfer.js:46",
+        "test/transfer.test.js:38",
+        "test/transfer.test.js:90"
+      ]
+    },
+    {
+      "id": "FR-14",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "에픽을 만들 때 끝의 조건 한 줄을 받는다. 없으면 에픽이 못 되고 프로젝트나 덤프로.",
+      "status": "done",
+      "how": "createEpic이 done_when(80자)을 필수로 받아 없으면 invalid다. 끝이 없는 일을 덤프 칸으로 보내는 것은 정리 대화 skill의 절차다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:114",
+        "test/edit.test.js:40",
+        "plugin/skills/sort/SKILL.md:50"
+      ]
+    },
+    {
+      "id": "FR-15",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "설치 때 정리 대화를 한 번 열어 최근 transcript와 작업 폴더에서 에픽 후보를 고른다.",
+      "status": "differs",
+      "how": "보드가 비어 있을 때 /koguma:sort가 seed candidates(최근 14일 transcript의 폴더별 첫 입력 80자)로 후보를 뽑아 번호로 고르게 하고, 끝의 조건을 받아 epic add와 task add를 부른다. T6 실제 세션에서 확인했다.",
+      "gap": "install.sh는 정리 대화를 열지 않고 마지막에 '새 세션에서 /koguma:sort를 입력해 처음 채우기를 합니다'를 출력할 뿐이다. 사용자가 명령을 쳐야 시작된다.",
+      "evidence": [
+        "scripts/install.sh:83",
+        "src/ops/seed.js:62",
+        "plugin/skills/sort/SKILL.md:38",
+        "test/seed.test.js:21",
+        "20261216-ptm-mvp.T6.result.md:19"
+      ]
+    },
+    {
+      "id": "FR-16",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "채택은 종류에 따라 한 번에. 에픽 후보는 에픽과 첫 task를 만들고 낸 세션을 연결한다.",
+      "status": "done",
+      "how": "proposal adopt --as epic은 에픽과 첫 task를, --as task는 새 task를, --into는 기존 task에 넣는다(adopted_ref만). 제안을 낸 세션이 아직 그 자리(보드 밖, 같은 에픽의 task 미정)에 있으면 만든 task에 연결하고 전환은 기록하지 않는다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/edit.js:148",
+        "src/ops/edit.js:119",
+        "src/ops/session.js:173",
+        "test/edit.test.js:263",
+        "test/edit.test.js:302"
+      ]
+    },
+    {
+      "id": "FR-17",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "세션이 연결되면 에픽은 Doing. 다 쪼갠 에픽의 마지막 task가 끝나면 묻고 확인하면 Done.",
+      "status": "done",
+      "how": "도착 처리가 에픽을 doing으로 바꾼다(Done이었어도). task done 결과의 epic_last가 true면 규칙대로 agent가 한 번 묻고, 확인하면 epic done --session이 다 쪼갠 에픽의 task가 모두 닫혔을 때만 Done으로 닫는다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:287",
+        "src/ops/session.js:279",
+        "src/ops/session.js:212",
+        "plugin/rules/session.md:44",
+        "test/session.test.js:413"
+      ]
+    },
+    {
+      "id": "FR-18",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "에픽을 Done이나 버림으로 닫으면 남은 task를 함께 버림으로 닫고 보여 준다.",
+      "status": "done",
+      "how": "closeEpic이 done, drop이 아닌 task를 모두 drop으로 닫고 연결을 풀며 closed_tasks로 돌려준다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:153",
+        "test/edit.test.js:164"
+      ]
+    },
+    {
+      "id": "FR-19",
+      "group": "뼈대",
+      "priority": "P1",
+      "text": "다 쪼갰다고 표시하지 않은 에픽은 진척을 분수 대신 task 수로 보인다.",
+      "status": "partial",
+      "how": "split_done이 아니면 view의 progress.done이 null이고, Doing 카드와 koguma show는 'N tasks'로 보인다.",
+      "gap": "보드 창의 Done 열은 progress.done을 그대로 찍어, 쪼갰다고 표시하지 않은 채 닫은 에픽이 'null/N'으로 보인다. 임시 저장소에서 view가 done null을 내는 것을 확인했고, 앱의 fixture에는 이 경우가 없다.",
+      "evidence": [
+        "src/ops/read.js:15",
+        "src/ops/read.js:126",
+        "app/renderer/board.js:157",
+        "app/renderer/board.js:194"
+      ]
+    },
+    {
+      "id": "FR-20",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "세션이 입력을 보고 자기 task를 조용히 연결. 좁혀지지 않으면 묻고, 틀린 연결은 사용자가 고침.",
+      "status": "partial",
+      "how": "연결되지 않은 세션의 첫 입력에 hook이 보드 목록과 bind 명령을 싣고, agent가 규칙대로 조용히 session bind를 부르거나 후보를 번호로 묻는다. T6 실제 세션에서 둘 다 확인했다.",
+      "gap": "틀린 연결을 메뉴 막대나 앱에서 고치는 길이 없다(앱 편집과 FR-58을 MVP에서 뺌).",
+      "evidence": [
+        "src/hook/render.js:72",
+        "plugin/rules/session.md:11",
+        "src/ops/session.js:125",
+        "test/hook.test.js:46",
+        "20261216-ptm-mvp.T6.result.md:20"
+      ]
+    },
+    {
+      "id": "FR-21",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "에픽은 맞는데 task가 없으면 에픽에 연결(task 미정)하고 task 후보를 제안함에 넣는다.",
+      "status": "done",
+      "how": "session bind --epic E --propose가 세션을 place unassigned로 두고 source unassigned, kind task인 제안을 넣는다. N에는 제안으로 한 번만 센다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/session.js:149",
+        "src/ops/session.js:161",
+        "src/board.js:86",
+        "test/session.test.js:300"
+      ]
+    },
+    {
+      "id": "FR-22",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "직전 활성 task와 다르면 전환. 보드 밖과 task 미정은 세션으로 비교. 짧은 왕복은 지운다.",
+      "status": "partial",
+      "how": "도착 처리가 FOCUS와 비교한다. task끼리는 task_id로, task 미정은 세션과 에픽으로, 보드 밖은 세션으로 비교하고 종류가 다르면 다른 곳이다.",
+      "gap": "왕복 판정(debounce_min)은 MVP에서 뺌. 전환은 곧바로 기록되고 지워지지 않으며 상태도 되돌리지 않는다.",
+      "evidence": [
+        "src/board.js:247",
+        "docs/contract.md:17",
+        "test/session.test.js:37",
+        "test/session.test.js:319"
+      ]
+    },
+    {
+      "id": "FR-23",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "전환마다 어디에서, 어디로, 왜, 언제. 양쪽 모두 종류, 에픽, task, 세션을 남긴다.",
+      "status": "done",
+      "how": "switch 행이 at, kind(switch, return, start), 양쪽의 kind, epic_id, task_id, session_id, reason, reason_source를 남긴다. 새로 시작이면 떠나온 쪽은 비운다.",
+      "gap": "",
+      "evidence": [
+        "src/schema.sql:43",
+        "src/board.js:297",
+        "test/base.test.js:14"
+      ]
+    },
+    {
+      "id": "FR-24",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "사유는 입력에서 읽어 50자 안팎으로 적고, 안 읽히면 답변 끝에서 묻는다. 돌아옴은 안 묻는다.",
+      "status": "done",
+      "how": "verdict switch이고 needs_reason이면 hook이 switch reason 명령과 답변 끝에 덧붙일 두 줄을 싣는다(사유는 60자 제한). return과 start는 needs_reason이 false이고 규칙이 switch reason을 부르지 말라고 한다. T6 실제 세션에서 확인했다.",
+      "gap": "",
+      "evidence": [
+        "src/hook/render.js:87",
+        "src/board.js:322",
+        "src/ops/session.js:246",
+        "plugin/rules/session.md:20",
+        "test/hook.test.js:68",
+        "20261216-ptm-mvp.T6.result.md:22"
+      ]
+    },
+    {
+      "id": "FR-25",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "전환되면 떠나온 task는 하다 맒. 떠나온 세션이 일하는 중이면 하는 중. 돌아오면 하는 중.",
+      "status": "done",
+      "how": "떠나온 task가 now이고 그 task의 다른 세션이 하나도 일하는 중이 아니면 open(left_at)이 된다. park, done, drop은 건드리지 않는다. 일하는 중이라 now로 남긴 task는 그 세션이 grace를 넘기면 저장소 층이 op마다 open으로 바꾼다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:269",
+        "src/board.js:216",
+        "src/client.js:36",
+        "test/base.test.js:14",
+        "test/session.test.js:103",
+        "test/session.test.js:133"
+      ]
+    },
+    {
+      "id": "FR-26",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "보드 밖 새 일이면 처리 전에 마지막 task, 경과, 착수 에픽 수를 말하고 적어 두고 묻는다.",
+      "status": "differs",
+      "how": "bind --off-board --propose가 제안(source off_board, kind epic)을 넣고 mirror(보드 위의 마지막 task, 몇 분 전, 착수한 에픽 수, 하다 만 task 수, N)를 돌려준다. agent가 규칙대로 요청을 처리하기 전에 네 줄로 되묻는다. T6 실제 세션에서 확인했다.",
+      "gap": "끝내거나 내려놓으면 FOCUS가 지워지므로, 그 직후 보드 밖으로 가면 전환이 기록되지 않고 거울의 '마지막 task'가 방금 내려놓은 task가 아니라 그 전 전환에서 떠난 task가 된다(임시 저장소에서 재현).",
+      "evidence": [
+        "src/ops/session.js:53",
+        "src/ops/session.js:168",
+        "src/ops/read.js:78",
+        "plugin/rules/session.md:28",
+        "test/session.test.js:336",
+        "20261216-ptm-mvp.T6.result.md:23"
+      ]
+    },
+    {
+      "id": "FR-27",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "최근 전환 몇 건을 순서대로 볼 수 있다.",
+      "status": "done",
+      "how": "koguma trail(기본 10건), koguma show(5건), 보드 창 맨 위 Trail(5건)이 최근 것부터 보인다. 기록은 trail_keep(50)건으로 잘린다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/read.js:238",
+        "app/renderer/board.js:5",
+        "src/board.js:306",
+        "test/read.test.js:186"
+      ]
+    },
+    {
+      "id": "FR-28",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "하다 만 task마다 돌아가는 방법(머신, 다시 여는 명령). 기본은 예전 세션을 다시 연다.",
+      "status": "done",
+      "how": "task_session에서 가장 최근의 사용자 세션을 골라 머신과 세션 id를 주고, 같은 머신이면 local.db의 cwd로 \"cd '<cwd>' && claude --resume <id>\"를 만든다. koguma where, view의 left_open.return, 보드 창의 펼친 줄(Copy 단추)에 나온다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:189",
+        "src/board.js:204",
+        "src/ops/read.js:249",
+        "app/renderer/board.js:106",
+        "test/read.test.js:169"
+      ]
+    },
+    {
+      "id": "FR-29",
+      "group": "전환 추적",
+      "priority": "P1",
+      "text": "긴 공백 뒤 첫 입력 때 하는 중인 task를 모두 하다 맒으로, 그 입력은 '새로 시작'.",
+      "status": "done",
+      "how": "user 세션들의 마지막 입력 중 가장 늦은 값에서 idle_gap_hours(6)가 지났으면 now인 task를 모두 open(left_at은 그 마지막 입력 시각)으로 바꾸고 이 입력을 start로 기록한다. 연결 전 세션이면 bind 때 start로 기록한다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/session.js:107",
+        "src/ops/session.js:116",
+        "src/board.js:292",
+        "test/session.test.js:228"
+      ]
+    },
+    {
+      "id": "FR-50",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "전환은 사용자가 입력하는 세션만. 띄운 세션은 띄운 쪽 task를 물려받아 세션 목록에만.",
+      "status": "partial",
+      "how": "SessionStart에서 KOGUMA_PARENT_SESSION 표지, headless 실행, 조상 process의 claude로 띄운 세션을 가려 spawned로 두고, 부모의 연결을 물려받아 task_session에만 더한다. spawned의 입력은 skip이다.",
+      "gap": "표지 없이 Rex 탭에 띄운 interactive 세션은 가려지지 않아 규칙에 따라 agent가 --unrelated로 표시하며, 이때는 부모의 task를 물려받지 않아 세션 목록에 남지 않는다. teammate 세션도 spawned로 가려지지 않는다(입력은 태그로 걸러짐, T6 L8).",
+      "evidence": [
+        "src/hook/main.js:81",
+        "src/ops/session.js:86",
+        "src/ops/session.js:101",
+        "plugin/rules/session.md:56",
+        "test/hook.test.js:166"
+      ]
+    },
+    {
+      "id": "FR-51",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "세션이 보드와 무관하다고 선언하면 전환을 만들지 않고, 떠나온 task는 하는 중으로 남는다.",
+      "status": "done",
+      "how": "session bind --unrelated가 세션 kind를 unrelated로 바꾸고 연결을 푼다. 그 세션의 입력은 skip이고 FOCUS를 건드리지 않으므로 떠나온 task는 now로 남는다(FOCUS task는 settleLeft에서도 빠진다). kind는 그 세션이 끝날 때까지 unrelated다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/session.js:136",
+        "src/ops/session.js:101",
+        "src/board.js:222",
+        "test/session.test.js:184",
+        "20261216-ptm-mvp.T6b.result.md:61"
+      ]
+    },
+    {
+      "id": "FR-52",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "보드 밖 되묻기에 '지금 한다'면 채택, 그 자리에서 연결. 답 없이 이어 가면 채택 아님.",
+      "status": "done",
+      "how": "agent가 끝의 조건을 받아 proposal adopt R --session으로 자기 제안만 채택한다. 에픽과 첫 task가 생기고 FOCUS를 먼저 옮겨 전환 없이 그 task에 연결된다. 답 없이 다른 것을 시키면 규칙상 채택하지 않는다. T6 실제 세션에서 확인했다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/session.js:173",
+        "src/ops/session.js:193",
+        "plugin/rules/session.md:34",
+        "plugin/rules/session.md:36",
+        "test/session.test.js:366",
+        "20261216-ptm-mvp.T6.result.md:23"
+      ]
+    },
+    {
+      "id": "FR-53",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "하다 맒이나 내려놓음 task로 돌아오면 hook이 다음 행동을 넘기고 agent가 그것부터 다룬다.",
+      "status": "done",
+      "how": "도착 처리에서 직전 상태가 open이나 park면 verdict return이고, hook이 다음 행동과 이유를 실어 답변을 거기서 시작하라고 한다. T6 실제 세션에서 확인했다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:293",
+        "src/hook/render.js:102",
+        "test/hook.test.js:68",
+        "test/session.test.js:449",
+        "20261216-ptm-mvp.T6.result.md:21"
+      ]
+    },
+    {
+      "id": "FR-54",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "'돌아간다'고 하면 돌아갈 곳(머신, 다시 여는 명령, 다음 행동)을 답변에 적는다.",
+      "status": "done",
+      "how": "mirror의 return.command는 원본 쪽 op라 언제나 null이고, agent가 규칙대로 koguma where로 명령을 얻어 '돌아갈 곳'과 '다음 행동' 두 줄을 적는다. T6 실제 세션에서 확인했다.",
+      "gap": "",
+      "evidence": [
+        "plugin/rules/session.md:35",
+        "src/ops/session.js:65",
+        "src/ops/read.js:249",
+        "20261216-ptm-mvp.T6.result.md:23"
+      ]
+    },
+    {
+      "id": "FR-55",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "hook은 입력마다 연결된 task 제목을 넘긴다. 다른 일이면 다시 연결하고, 모르면 묻는다.",
+      "status": "done",
+      "how": "verdict same이면 연결된 task id와 이름 한 줄을 싣는다. 다른 일이면 agent가 다른 task로 다시 bind하고 같은 도착 처리로 전환이 기록된다. 확신이 없으면 규칙대로 답변 끝에 묻는다.",
+      "gap": "",
+      "evidence": [
+        "src/hook/render.js:84",
+        "plugin/rules/session.md:38",
+        "test/session.test.js:168"
+      ]
+    },
+    {
+      "id": "FR-56",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "완료는 사용자가 끝났다고 말할 때만 세션이 표시. 정리 대화와 앱엔 어느 상태든 완료가 있다.",
+      "status": "partial",
+      "how": "규칙이 사용자가 끝났다고 말할 때만 task done을 부르게 한다. 정리 차례의 하다 만 task와 오래 내려놓은 task에 '완료'가 있고, task set --state done은 todo, now, open, park에서 된다(버린 task는 되살린 뒤).",
+      "gap": "앱의 완료 선택지는 없다(앱 편집을 MVP에서 뺌).",
+      "evidence": [
+        "plugin/rules/session.md:44",
+        "src/ops/sort.js:54",
+        "src/ops/edit.js:69",
+        "test/edit.test.js:66"
+      ]
+    },
+    {
+      "id": "FR-57",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "작업 세션은 응답을 마칠 때 자기 task의 다음 행동을 갱신한다.",
+      "status": "differs",
+      "how": "응답마다 갱신하지 않는다. '여기까지'의 task park가 확인받은 다음 행동을 적고, 하다 맒이 된 task는 응답이 끝날 때 hook이 떼어 띄운 process가 그 세션의 마지막 응답을 claude -p(summary_model, 첫 값 haiku)에 넘겨 받은 두 줄을 task.autonext로 적는다.",
+      "gap": "T1 실측에서 응답마다 갱신하면 응답 하나에 7초와 API 호출 1회가 더 들어 바꿨다. 하는 중인 task의 다음 행동은 떠나거나 내려놓기 전에는 갱신되지 않는다.",
+      "evidence": [
+        "src/hook/main.js:160",
+        "src/hook/summarize.js:78",
+        "src/ops/claude.js:61",
+        "src/ops/claude.js:74",
+        "test/hook.test.js:223",
+        "docs/contract.md:370"
+      ]
+    },
+    {
+      "id": "FR-58",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "틀린 연결을 고치면 상태, 다음 행동, 전환 기록, 세션 목록을 되돌린다. 직전 값을 보관.",
+      "status": "not_built",
+      "how": "prev_next와 session.bind_from_state는 저장만 하고 되돌리는 명령은 없다.",
+      "gap": "MVP에서 뺌.",
+      "evidence": [
+        "src/board.js:139",
+        "src/board.js:288",
+        "docs/contract.md:18"
+      ]
+    },
+    {
+      "id": "FR-59",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "사유 질문 뒤 입력이 답으로 읽히지 않으면 사유 없이 닫고 다시 묻지 않는다.",
+      "status": "done",
+      "how": "agent가 규칙대로 switch reason --source none으로 글 없이 닫는다. switch reason은 그 세션에 마지막으로 도착한 기록이 사유가 빈 switch일 때만 붙는다.",
+      "gap": "",
+      "evidence": [
+        "plugin/rules/session.md:23",
+        "src/ops/session.js:253",
+        "test/session.test.js:494"
+      ]
+    },
+    {
+      "id": "FR-60",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "한 task는 한 머신에서만. 다음 행동은 그 머신에서 만들고 다른 머신 transcript는 안 읽는다.",
+      "status": "done",
+      "how": "요약 대상은 이 머신(host)의 사용자 세션만 고르고 이 머신의 local.db와 transcript만 읽는다. MVP의 원본도 이 Mac 하나다. 영수증 초안은 P2라 없다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/claude.js:29",
+        "src/ops/claude.js:90",
+        "test/claude.test.js:68"
+      ]
+    },
+    {
+      "id": "FR-61",
+      "group": "세션의 종류, 이어 하기, 채택",
+      "priority": "P1",
+      "text": "한 task에 세션이 여럿 연결되어 있으면 다음 행동은 마지막에 쓴 쪽이 남는다.",
+      "status": "done",
+      "how": "setNext가 언제나 덮어쓰므로 마지막에 쓴 값이 남는다. task next, task park, task.autonext, 편집 명령이 모두 이 함수를 쓴다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:135",
+        "test/session.test.js:518"
+      ]
+    },
+    {
+      "id": "FR-30",
+      "group": "숫자",
+      "priority": "P1",
+      "text": "N은 하다 만 task, 결정 대기 제안, 오래 내려놓은 task의 합. task 미정은 한 번만 센다.",
+      "status": "done",
+      "how": "countN 하나가 open task 수, pending 제안 수(task 미정 포함), park_stale_days를 넘긴 park task 수를 더한다. task 미정은 제안 안의 수로 따로도 보인다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:81",
+        "test/read.test.js:77",
+        "test/read.test.js:162"
+      ]
+    },
+    {
+      "id": "FR-31",
+      "group": "숫자",
+      "priority": "P1",
+      "text": "메뉴 막대에 N을 항상. 누르면 내역, 지금 위치, 보드 위의 마지막 task, 보드 창 열기.",
+      "status": "done",
+      "how": "tray 제목이 두 자리 N이고, 메뉴에 하다 만 task, 제안함(그중 task 미정), 오래 내려놓은 task, 지금 위치, 보드 밖일 때 보드 위의 마지막 task, Open board가 있다. T4가 fixture로 실행해 확인했다.",
+      "gap": "",
+      "evidence": [
+        "app/main.js:120",
+        "app/main.js:153",
+        "20261216-ptm-mvp.T4.report.md:19"
+      ]
+    },
+    {
+      "id": "FR-32",
+      "group": "숫자",
+      "priority": "P1",
+      "text": "세션이 사유를 묻거나 보드 밖에서 되물을 때 N을 함께 말한다.",
+      "status": "done",
+      "how": "사유 질문 두 줄 끝에 '(정리할 것 N)'이 붙고, 보드 밖 거울의 n_total로 '정리할 것은 N개입니다'라고 말한다.",
+      "gap": "",
+      "evidence": [
+        "src/hook/render.js:99",
+        "src/ops/session.js:73",
+        "plugin/rules/session.md:31"
+      ]
+    },
+    {
+      "id": "FR-33",
+      "group": "숫자",
+      "priority": "P1",
+      "text": "내려놓은 task는 정해진 기간이 지나면 오래 내려놓은 task로 N에 들어간다.",
+      "status": "done",
+      "how": "parked_at이 park_stale_days(7일)보다 오래된 park task를 N과 정리 차례에 넣는다. '계속 내려놓는다'는 parked_at을 다시 센다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:87",
+        "src/board.js:92",
+        "src/ops/edit.js:100",
+        "test/edit.test.js:95",
+        "test/sort.test.js:16"
+      ]
+    },
+    {
+      "id": "FR-34",
+      "group": "숫자",
+      "priority": "P1",
+      "text": "결정이 끝난 자리는 앱에 자리마다 수를 보인다.",
+      "status": "done",
+      "how": "view.counts(제안함, 덤프, 내려놓은 task, Todo, Backlog, Done)를 보드 창의 열 라벨과 아래 막대 단추에 두 자리로 보인다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/read.js:144",
+        "app/renderer/board.js:192",
+        "app/renderer/board.js:257",
+        "test/read.test.js:132"
+      ]
+    },
+    {
+      "id": "FR-35",
+      "group": "숫자",
+      "priority": "P1",
+      "text": "버린 것, 닫힌 제안, 세션 행, 전환 기록은 보관 기간이 지나면 지운다.",
+      "status": "partial",
+      "how": "전환 기록만 쓸 때마다 trail_keep(50)건을 넘는 오래된 행을 지운다. local.db의 hook 세션 상태는 keep_days(30일) 뒤 지운다.",
+      "gap": "버린 에픽과 task, 닫힌 제안, 세션 행, task_session은 지우지 않는다(MVP에서 뺌).",
+      "evidence": [
+        "src/board.js:306",
+        "src/ops/claude.js:119",
+        "docs/contract.md:19"
+      ]
+    },
+    {
+      "id": "FR-40",
+      "group": "정리 절차와 영수증",
+      "priority": "P2",
+      "text": "영수증 초안은 떠나온 세션이 돈 머신에서 그 세션의 기록으로 만들어 둔다.",
+      "status": "not_built",
+      "how": "task.receipt 열만 있고 비어 있다.",
+      "gap": "MVP에서 뺌(P2).",
+      "evidence": [
+        "src/schema.sql:23"
+      ]
+    },
+    {
+      "id": "FR-41",
+      "group": "정리 절차와 영수증",
+      "priority": "P1",
+      "text": "N이 정해진 수를 넘으면 도착 때 정리를 한 번 권유. task 미정이 쌓이면 쪼개기도 권유.",
+      "status": "not_built",
+      "how": "nudge_at(5)과 split_nudge_at(3)은 설정에만 있고 읽는 코드가 없다. 정리 대화는 사용자가 /koguma:sort로 연다.",
+      "gap": "MVP에서 뺌.",
+      "evidence": [
+        "src/schema.sql:71",
+        "docs/contract.md:16"
+      ]
+    },
+    {
+      "id": "FR-42",
+      "group": "정리 절차와 영수증",
+      "priority": "P1",
+      "text": "정리 대화는 하다 만 task, 제안, 오래 내려놓은 task 순으로 하나씩, 번호로. 버림은 늘 있다.",
+      "status": "done",
+      "how": "sort queue가 하다 만 task(오래 떠난 순), 대기 제안(오래된 순), 오래 내려놓은 task 순으로 항목과 번호 선택지를 준다. task에는 완료와 버림이, 제안에는 종류에 맞는 채택 갈래, 덤프로 보냄(덤프에서 온 것은 제외), 버림이 있다. T6 실제 세션에서 확인했다.",
+      "gap": "",
+      "evidence": [
+        "src/ops/sort.js:41",
+        "src/ops/sort.js:17",
+        "plugin/skills/sort/SKILL.md:16",
+        "test/sort.test.js:16",
+        "20261216-ptm-mvp.T6.result.md:25"
+      ]
+    },
+    {
+      "id": "FR-43",
+      "group": "정리 절차와 영수증",
+      "priority": "P1",
+      "text": "정리 대화는 시간이나 개수 제한에 닿으면 끝난다.",
+      "status": "unverified",
+      "how": "skill이 항목마다 date로 시각을 보고 10개를 처리했거나 10분이 지나면 남은 것이 있어도 끝내게 한다. 코드가 아니라 agent가 지키는 skill 문장이고, 제한에 닿는 경우를 돌려 본 기록이 없다(T6의 정리는 2개).",
+      "gap": "",
+      "evidence": [
+        "plugin/skills/sort/SKILL.md:34",
+        "20261216-ptm-mvp.T6.result.md:25"
+      ]
+    },
+    {
+      "id": "FR-44",
+      "group": "정리 절차와 영수증",
+      "priority": "P2",
+      "text": "N이 더 큰 수를 넘으면 새 에픽과 새 task를 만들 수 없다.",
+      "status": "not_built",
+      "how": "lock_at은 비어 있다. 잠금을 걸 자리(createEpic, createTask)는 board.js 한곳에 모여 있다.",
+      "gap": "MVP에서 뺌(P2).",
+      "evidence": [
+        "src/schema.sql:72",
+        "src/board.js:97"
+      ]
+    },
+    {
+      "id": "FR-45",
+      "group": "정리 절차와 영수증",
+      "priority": "P1",
+      "text": "'여기까지'면 여기까지, 여기부터, 왜를 보이고, 확인하면 다음 행동과 계기를 적고 내려놓는다.",
+      "status": "done",
+      "how": "agent가 규칙대로 여기까지, 여기부터, 왜, 다시 올 계기 네 줄을 보이고 확인받으면 task park를 부른다. task park는 다음 행동과 계기를 필수로 받고, '여기까지'는 저장하지 않는다. T6 실제 세션에서 확인했다.",
+      "gap": "",
+      "evidence": [
+        "plugin/rules/session.md:45",
+        "src/ops/session.js:283",
+        "test/session.test.js:449",
+        "20261216-ptm-mvp.T6.result.md:24"
+      ]
+    },
+    {
+      "id": "FR-46",
+      "group": "정리 절차와 영수증",
+      "priority": "기획",
+      "text": "잠금 방식을 사용자가 고르는 옵션. 이번 범위에서는 만들지 않는다.",
+      "status": "not_built",
+      "how": "없다.",
+      "gap": "제안서가 이번 범위 밖으로 둔 것.",
+      "evidence": []
+    },
+    {
+      "id": "FR-47",
+      "group": "정리 절차와 영수증",
+      "priority": "P1",
+      "text": "정리 대화는 명령 하나로 연다. 그 명령이 편집용 skill을 싣는다.",
+      "status": "done",
+      "how": "plugin의 skill /koguma:sort(사용자만 부름)가 정리 대화이고 편집용 명령의 쓰임을 싣는다. 그 입력은 hook이 tidy로 표시하거나, 작업 세션이면 그대로 두고 도착으로 치지 않는다.",
+      "gap": "",
+      "evidence": [
+        "plugin/skills/sort/SKILL.md:1",
+        "src/hook/main.js:138",
+        "test/hook.test.js:190"
+      ]
+    },
+    {
+      "id": "FR-48",
+      "group": "정리 절차와 영수증",
+      "priority": "P1",
+      "text": "정리 대화는 차례가 끝나면 결정이 끝난 자리의 오래된 것을 꺼내 묻는다.",
+      "status": "not_built",
+      "how": "sort queue의 tail은 언제나 빈 배열이다.",
+      "gap": "MVP에서 뺌(계약 8절).",
+      "evidence": [
+        "src/ops/sort.js:73",
+        "docs/contract.md:325"
+      ]
+    },
+    {
+      "id": "FR-49",
+      "group": "정리 절차와 영수증",
+      "priority": "P1",
+      "text": "정리 대화에서 '내려놓는다'를 고르면 다음 행동을 확인받고 다시 올 계기를 받는다.",
+      "status": "done",
+      "how": "skill이 다음 행동이 맞는지 확인하고 다시 올 계기를 받아 task set --state park --resume-when을 부르게 한다. 계기가 없으면 명령이 invalid다. T6 실제 세션에서 확인했다.",
+      "gap": "",
+      "evidence": [
+        "plugin/skills/sort/SKILL.md:29",
+        "src/ops/edit.js:90",
+        "test/edit.test.js:95",
+        "20261216-ptm-mvp.T6.result.md:25"
+      ]
+    },
+    {
+      "id": "FR-36",
+      "group": "정리 절차와 영수증",
+      "priority": "P2",
+      "text": "정리 대화가 영수증 초안의 '여기까지'를 보이고 오래된 덤프 항목을 차례에 더한다.",
+      "status": "not_built",
+      "how": "dump_item.last_asked_at 열만 있고 비어 있다.",
+      "gap": "MVP에서 뺌(P2).",
+      "evidence": [
+        "src/schema.sql:66"
+      ]
+    },
+    {
+      "id": "NFR-01",
+      "group": "사용자의 특성에서 나온 제약",
+      "priority": "-",
+      "text": "먼저 찾아간다. 사용자가 앱을 열거나 요청하는 것을 전제로 하지 않는다(처음 채우기 예외).",
+      "status": "partial",
+      "how": "메뉴 막대의 N은 늘 보이고, 세션 안의 질문은 세션 도착 때 나온다.",
+      "gap": "정리 권유(FR-41)가 없어 정리는 사용자가 N을 보고 /koguma:sort를 쳐야 시작된다. 처음 채우기도 설치가 열지 않는다.",
+      "evidence": [
+        "app/main.js:153",
+        "docs/contract.md:16",
+        "scripts/install.sh:83"
+      ]
+    },
+    {
+      "id": "NFR-02",
+      "group": "사용자의 특성에서 나온 제약",
+      "priority": "-",
+      "text": "마찰 최소. 답이 필요할 때만 말하고, 연결과 기록은 알리지 않으며, 한 번에 하나만 묻는다.",
+      "status": "done",
+      "how": "규칙이 보드 일로 말하는 경우를 다섯(사유, 보드 밖, 후보, 다른 일인지 확신 없음, 에픽의 마지막 task)으로 한정하고 한 답변에 질문 하나만 하게 한다. 보드 밖 도착은 needs_reason이 false라 되묻기와 사유 질문이 겹치지 않는다. 정리 권유는 없으므로 여섯째 경우는 없다.",
+      "gap": "",
+      "evidence": [
+        "plugin/rules/session.md:6",
+        "plugin/rules/session.md:8",
+        "src/board.js:322"
+      ]
+    },
+    {
+      "id": "NFR-03",
+      "group": "사용자의 특성에서 나온 제약",
+      "priority": "-",
+      "text": "추측 금지. 연결이나 사유를 확신하지 못하면 지어내지 않고 묻는다.",
+      "status": "done",
+      "how": "규칙이 확신이 없으면 묻게 하고, 후보가 여럿이면 번호로 묻게 한다. T6 실제 세션에서 후보 질문을 확인했다.",
+      "gap": "",
+      "evidence": [
+        "plugin/rules/session.md:9",
+        "plugin/rules/session.md:16",
+        "20261216-ptm-mvp.T6.result.md:20"
+      ]
+    },
+    {
+      "id": "NFR-04",
+      "group": "사용자의 특성에서 나온 제약",
+      "priority": "-",
+      "text": "쌓이기만 하는 곳 없음. 숫자, 문턱, 꺼내 주는 절차, 기록의 보관 기간.",
+      "status": "partial",
+      "how": "결정이 필요한 자리에는 N, 정리 차례, 버림 선택지가 있고 결정이 끝난 자리는 수가 보인다. 전환 기록은 50건, hook.log는 512KB, local.db의 hook 세션 상태는 30일로 자른다.",
+      "gap": "문턱(정리 권유)과 결정이 끝난 자리의 오래된 것을 꺼내는 절차(FR-48)가 없다. 버린 것, 닫힌 제안, 세션 행, task_session, local.db의 session_local은 쌓이기만 한다.",
+      "evidence": [
+        "src/board.js:81",
+        "src/ops/sort.js:73",
+        "src/hook/log.js:7",
+        "src/ops/claude.js:119",
+        "src/db.js:48"
+      ]
+    },
+    {
+      "id": "NFR-05",
+      "group": "사용자의 특성에서 나온 제약",
+      "priority": "-",
+      "text": "지식 축적 없음. 자유 서술 필드의 길이 제한, 다음 행동 덮어쓰기, 전환 기록의 보관 한도.",
+      "status": "done",
+      "how": "제목류 60자, 한 줄류 80자, 이유와 사유 60자, purpose 160자로 제한하고 넘으면 too_long이다. 다음 행동은 덮어쓰고 직전 값 하나만 둔다. '여기까지'는 저장하지 않는다. 마지막 응답 앞 4000자는 요약용으로 local.db에만 덮어써 둔다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:19",
+        "src/board.js:27",
+        "src/board.js:139",
+        "src/hook/main.js:164",
+        "test/edit.test.js:47",
+        "test/base.test.js:55"
+      ]
+    },
+    {
+      "id": "NFR-06",
+      "group": "사용자의 특성에서 나온 제약",
+      "priority": "-",
+      "text": "강제의 한계. 하던 일을 막지 않는다. 보드 밖 되묻기도 선택은 사용자에게.",
+      "status": "done",
+      "how": "보드는 어떤 작업도 막지 않는다. 보드 밖 되묻기는 처리 전에 한 번 묻지만 답하지 않고 다른 것을 시키면 그 요청을 처리한다. hook은 언제나 exit 0이고 신규 착수 잠금(P2)은 없다.",
+      "gap": "",
+      "evidence": [
+        "plugin/rules/session.md:36",
+        "src/cli.js:28"
+      ]
+    },
+    {
+      "id": "NFR-07",
+      "group": "사용자의 특성에서 나온 제약",
+      "priority": "-",
+      "text": "알림 피로 방지. 권유를 거절하면 일정 시간 다시 하지 않고, 쪼개기 권유는 합친다.",
+      "status": "not_built",
+      "how": "권유가 없으므로 거절 뒤 쉬는 규칙도 없다.",
+      "gap": "MVP에서 뺌(정리 권유와 함께).",
+      "evidence": [
+        "docs/contract.md:16"
+      ]
+    },
+    {
+      "id": "NFR-10",
+      "group": "시스템 구성에서 나온 제약",
+      "priority": "-",
+      "text": "원본은 하나. 이 Mac과 VM의 세션이 같은 원본에 쓰고, 순서는 원본이 받은 순서.",
+      "status": "partial",
+      "how": "원본은 SQLite 파일 하나(board.db, WAL)이고 FOCUS는 한 행이며, 전환 순서는 switch id(원본이 받은 순서)다.",
+      "gap": "VM은 MVP에서 뺌. 이 Mac 한 머신만 쓴다.",
+      "evidence": [
+        "src/db.js:33",
+        "src/schema.sql:50",
+        "docs/contract.md:20"
+      ]
+    },
+    {
+      "id": "NFR-11",
+      "group": "시스템 구성에서 나온 제약",
+      "priority": "-",
+      "text": "저장 위치 교체 가능. 앱, CLI, hook은 저장소 층 하나만 거친다. P1은 VM 한 곳.",
+      "status": "differs",
+      "how": "앱, CLI, hook은 client.js의 call(op, args) 하나만 부르고 저장 위치를 아는 곳은 db.js뿐이다. 앱은 koguma view를 실행해 읽는다.",
+      "gap": "원본이 VM이 아니라 이 Mac의 로컬 저장소다(MVP의 선택). call을 다른 머신으로 보내는 구현은 없다.",
+      "evidence": [
+        "src/client.js:29",
+        "src/db.js:14",
+        "app/main.js:53"
+      ]
+    },
+    {
+      "id": "NFR-12",
+      "group": "시스템 구성에서 나온 제약",
+      "priority": "-",
+      "text": "세션을 막지 않는다. 저장소에 닿지 못하면 hook은 조용히 빠지고, 그 사실을 메뉴 막대에 표시.",
+      "status": "done",
+      "how": "koguma hook은 무슨 일이 있어도 exit 0이고, 실패하면 출력 없이 hook.log에 남긴다. 잠긴 board.db에서 2.25초 안에 빠진다(busy_timeout 2초, hook timeout 3초). 앱은 읽지 못하면 마지막 내용을 두고 '닿지 못함'과 흐린 아이콘을 보인다.",
+      "gap": "",
+      "evidence": [
+        "src/cli.js:28",
+        "src/hook/main.js:29",
+        "src/db.js:29",
+        "app/main.js:123",
+        "20261216-ptm-mvp.T6.result.md:31",
+        "20261216-ptm-mvp.T4.report.md:113"
+      ]
+    },
+    {
+      "id": "NFR-13",
+      "group": "시스템 구성에서 나온 제약",
+      "priority": "-",
+      "text": "hook의 속도. 입력마다 돌므로 체감 지연이 없어야 한다.",
+      "status": "done",
+      "how": "hook prompt 약 60ms(첫 실행 90ms), hook stop 약 60ms로 계약의 목표 100ms 안이다(T6 측정). 다음 행동 요약은 떼어 띄운 process라 세션이 기다리지 않는다.",
+      "gap": "",
+      "evidence": [
+        "20261216-ptm-mvp.T6.result.md:36",
+        "src/hook/main.js:175"
+      ]
+    },
+    {
+      "id": "NFR-14",
+      "group": "시스템 구성에서 나온 제약",
+      "priority": "-",
+      "text": "반영 지연. 세션의 쓰기가 앱과 메뉴 막대에 몇 초 안에 보인다.",
+      "status": "done",
+      "how": "watch의 0.4초 간격과 앱의 5초 polling으로 몇 초 안에 보인다. T4에서 fixture를 바꾸자 0.2초 안에 tray와 창이 바뀌었다.",
+      "gap": "",
+      "evidence": [
+        "src/cli.js:71",
+        "app/main.js:9",
+        "20261216-ptm-mvp.T4.report.md:48"
+      ]
+    },
+    {
+      "id": "NFR-15",
+      "group": "시스템 구성에서 나온 제약",
+      "priority": "-",
+      "text": "독립성. 보드가 만든 CLI, skill, hook, 자체 script만으로 세션과 연결한다.",
+      "status": "done",
+      "how": "연결은 koguma CLI와 plugin(hook, 규칙, skill)만으로 한다. QUA나 예전 프로젝트를 부르지 않는다. 띄운 세션 표지 KOGUMA_PARENT_SESSION은 띄우는 쪽이 붙일 때만 쓰는 선택 표지다.",
+      "gap": "",
+      "evidence": [
+        "plugin/hooks/hooks.json:1",
+        "src/hook/main.js:82"
+      ]
+    },
+    {
+      "id": "NFR-16",
+      "group": "시스템 구성에서 나온 제약",
+      "priority": "-",
+      "text": "P2 대비. 상태 여섯, 영수증 자리, 세션 식별자, 만들기와 N 세기를 한곳에.",
+      "status": "done",
+      "how": "task 상태 여섯, task.receipt, settings.lock_at, dump_item.last_asked_at 자리가 있고 세션 id는 원본에, transcript 경로는 local.db에 있다. 에픽과 task를 넣는 INSERT는 board.js의 createEpic, createTask에만 있고(import 제외) N은 countN 하나가 센다.",
+      "gap": "",
+      "evidence": [
+        "src/board.js:110",
+        "src/board.js:122",
+        "src/board.js:81",
+        "src/schema.sql:23"
+      ]
+    },
+    {
+      "id": "NFR-20",
+      "group": "정보와 화면",
+      "priority": "-",
+      "text": "회사 정보의 수준. 제목과 사유 수준만, 작업 폴더와 transcript 경로는 그 머신에만.",
+      "status": "done",
+      "how": "작업 폴더와 transcript 경로는 local.db에만 두고 export에도 넣지 않는다. hook은 사용자 입력 원문을 원본으로 보내지 않는다. 규칙과 요약 prompt가 제목 수준만 적게 한다. T6이 board.db와 export에서 경로 0건을 확인했다.",
+      "gap": "",
+      "evidence": [
+        "src/db.js:44",
+        "src/hook/main.js:139",
+        "plugin/rules/session.md:54",
+        "src/hook/summarize.js:47",
+        "20261216-ptm-mvp.T6.result.md:40"
+      ]
+    },
+    {
+      "id": "NFR-21",
+      "group": "정보와 화면",
+      "priority": "-",
+      "text": "디자인 기조 olivvy-design. 회색 다섯, 2px 선, 둥근 모서리, 그림자, 움직임 없음, check.py 0.",
+      "status": "done",
+      "how": "회색 다섯 토큰, 2px 선, transition, animation, shadow 금지를 CSS로 두었고 check.py가 ok(위반 0)다(T4, T6).",
+      "gap": "",
+      "evidence": [
+        "app/renderer/index.html:16",
+        "app/renderer/index.html:18",
+        "20261216-ptm-mvp.T4.report.md:40",
+        "20261216-ptm-mvp.T6.result.md:44"
+      ]
+    },
+    {
+      "id": "NFR-22",
+      "group": "정보와 화면",
+      "priority": "-",
+      "text": "색에 기대지 않는 상태. 라벨과 반전으로 구분하고 키보드로 모든 조작, focus가 보인다.",
+      "status": "done",
+      "how": "task 상태는 DONE, NOW, OPEN, PARK, TODO 라벨과 반전으로 구분한다. 줄과 단추는 button이고 focus-visible 외곽선이 있으며 Tab, Enter, Space, Escape로 펼치고 닫는다(T4 확인). 보드 창은 읽기 전용이라 조작은 펼치기, 복사, 목록 열기뿐이다.",
+      "gap": "",
+      "evidence": [
+        "app/renderer/board.js:6",
+        "app/renderer/index.html:24",
+        "app/renderer/board.js:294",
+        "20261216-ptm-mvp.T4.report.md:57"
+      ]
+    },
+    {
+      "id": "NFR-23",
+      "group": "정보와 화면",
+      "priority": "-",
+      "text": "첫눈에 유한함. 보드 창 첫 화면에서 하다 만 task의 개수와 목록이 스크롤 없이 보인다.",
+      "status": "done",
+      "how": "최근 전환을 5건으로 줄여 하다 만 task가 첫 화면에 들어오게 했다. T4의 many fixture(1080x800)에서 Trail 5줄과 Left open 8줄이 스크롤 없이 보였다.",
+      "gap": "",
+      "evidence": [
+        "app/renderer/board.js:5",
+        "20261216-ptm-mvp.T4.report.md:44"
+      ]
+    }
+  ],
+  "beyond_proposal": [
+    {
+      "what": "session.place의 unbound 값(hook이 봤지만 아직 연결하지 않은 세션)",
+      "why": "제안서처럼 epic_id와 task_id의 유무로 가리면 아직 고르지 않은 세션과 보드 밖을 구분할 수 없어서(계약 3.3).",
+      "evidence": [
+        "src/schema.sql:30",
+        "src/ops/session.js:115"
+      ]
+    },
+    {
+      "what": "session.kind의 tidy(정리 대화)",
+      "why": "정리 대화의 입력이 전환을 만들지 않게 하는 Q-24 남은 부분에 대한 MVP의 선택(계약 3.3).",
+      "evidence": [
+        "src/schema.sql:28",
+        "src/ops/session.js:132"
+      ]
+    },
+    {
+      "what": "작업 세션에서 연 /koguma:sort는 세션을 그대로 두고(kept), 정리를 여는 입력은 도착으로 치지 않음",
+      "why": "작업 세션이 tidy로 바뀌어 그 뒤의 작업이 기록에서 영구히 빠지던 결함(T6 M1, T6b N2, L2)을 고친 것(계약 변경 기록 T6, T6b).",
+      "evidence": [
+        "src/ops/session.js:134",
+        "src/ops/session.js:101",
+        "src/hook/main.js:146",
+        "test/session.test.js:158",
+        "test/session.test.js:599"
+      ]
+    },
+    {
+      "what": "session.pending_start",
+      "why": "긴 공백 뒤 아직 연결하지 않은 세션의 '새로 시작'을 bind 때 기록하려고(계약 7.1의 5번).",
+      "evidence": [
+        "src/schema.sql:34",
+        "src/ops/session.js:116"
+      ]
+    },
+    {
+      "what": "이 머신에만 두는 local.db(session_local, hook_session)",
+      "why": "cwd와 transcript 경로를 원본과 export에 넣지 않기 위해(NFR-20, Q-25). hook의 세션 상태와 마지막 응답 앞 4000자도 여기에만 둔다(계약 3.1, 10.6).",
+      "evidence": [
+        "src/db.js:44",
+        "src/ops/claude.js:12"
+      ]
+    },
+    {
+      "what": "다음 행동 자동 요약(Stop 때 떼어 띄운 claude -p, 설정 summary_model)",
+      "why": "응답마다 agent가 갱신하면 응답 하나에 7초와 API 호출 1회가 더 든다는 T1 실측(계약 10.4).",
+      "evidence": [
+        "src/hook/summarize.js:67",
+        "src/ops/claude.js:74",
+        "src/hook/main.js:169"
+      ]
+    },
+    {
+      "what": "settleLeft: 일하는 중이라 now로 남긴 task를 그 세션이 grace를 넘기면 하다 맒으로(저장소 층이 op마다)",
+      "why": "떠나온 task가 하루 종일 now로 남아 N에서 빠지던 T6 H1과, 입력이 없는 동안 count와 view가 틀리던 T6b N1을 고친 것. Q-19 셋째 물음의 첫 값이며 사용자 확인이 필요하다(계약 변경 기록 T6, T6b).",
+      "evidence": [
+        "src/board.js:216",
+        "src/client.js:36",
+        "test/session.test.js:133",
+        "test/session.test.js:571"
+      ]
+    },
+    {
+      "what": "끝내거나 내려놓거나 버리면 그 task에 연결된 세션의 연결과 FOCUS를 푼다",
+      "why": "연결이 남으면 그 세션의 다음 입력이 끝낸 task를 말없이 다시 연다. 대가로 그 직후의 이동은 전환으로 기록되지 않는다(계약 변경 기록 T3a).",
+      "evidence": [
+        "src/board.js:146",
+        "src/ops/session.js:278",
+        "src/ops/session.js:293",
+        "src/ops/edit.js:105"
+      ]
+    },
+    {
+      "what": "/clear 뒤 세션 잇기(session.continue)",
+      "why": "/clear가 session id를 바꾸므로 같은 탭의 연결을 새 id로 옮기려고(계약 10.6).",
+      "evidence": [
+        "src/ops/claude.js:36",
+        "src/hook/main.js:114",
+        "test/hook.test.js:146"
+      ]
+    },
+    {
+      "what": "띄운 세션 판정(KOGUMA_PARENT_SESSION 표지, headless, 조상 process의 claude)",
+      "why": "제안서 Q-16의 '띄운 세션을 가려낼 표지' 실험 결과(계약 10.3).",
+      "evidence": [
+        "src/hook/main.js:81"
+      ]
+    },
+    {
+      "what": "사용자가 친 입력만 판정(태그로 시작하는 입력은 거름, <pasted_content>는 예외)",
+      "why": "background 작업 알림, teammate나 다른 세션의 메시지처럼 Claude Code가 넣는 입력을 도착으로 세지 않으려고(계약 10.2, 변경 기록 T5).",
+      "evidence": [
+        "src/hook/main.js:126",
+        "test/hook.test.js:31"
+      ]
+    },
+    {
+      "what": "responding을 마지막 입력에서 두 시간이 지나면 믿지 않음",
+      "why": "응답 끝 hook을 놓치면 responding이 1로 남기 때문(계약 변경 기록 T3a).",
+      "evidence": [
+        "src/board.js:180"
+      ]
+    },
+    {
+      "what": "보드 목록은 연결 전 세션의 첫 입력에만 싣고, 빈 보드에서는 문맥을 싣지 않음",
+      "why": "문맥이 transcript에 쌓이기 때문(계약 10.5). 처음 채우기 전에는 모든 일이 보드 밖이 되어 매번 되묻게 되기 때문(변경 기록 T5).",
+      "evidence": [
+        "src/hook/render.js:75",
+        "src/hook/render.js:76",
+        "test/hook.test.js:63"
+      ]
+    },
+    {
+      "what": "koguma watch와 meta.rev",
+      "why": "실시간 반영의 방식(Q-11의 답, 계약 3.2).",
+      "evidence": [
+        "src/cli.js:62",
+        "src/db.js:63"
+      ]
+    },
+    {
+      "what": "koguma where",
+      "why": "보드 밖 거울은 원본 쪽 op라 이 머신의 폴더를 모르므로 agent가 돌아가는 명령을 따로 얻는다(계약 5.1, 변경 기록 T3a).",
+      "evidence": [
+        "src/ops/read.js:249"
+      ]
+    },
+    {
+      "what": "koguma init, id 접두어(p, e, t, r, d, s)",
+      "why": "계약 3.2, 5.4.",
+      "evidence": [
+        "src/ops/edit.js:401",
+        "src/board.js:6"
+      ]
+    },
+    {
+      "what": "프로젝트 보관 제한(닫히지 않은 에픽이 있으면 거부)과 에픽을 넣으면 보관이 풀림",
+      "why": "계약에는 이유가 없다. 코드 주석: 숨긴 에픽이 N에는 세이고 화면에는 없는 자리가 되지 않게(불변 원칙).",
+      "evidence": [
+        "src/ops/edit.js:194",
+        "src/ops/edit.js:35",
+        "test/edit.test.js:413"
+      ]
+    },
+    {
+      "what": "세션용 epic done은 다 쪼갠 에픽의 task가 모두 닫혔을 때만",
+      "why": "세션은 task를 버리지 못하므로 남은 task를 함께 버리게 되는 닫기는 정리 대화나 사용자가 한다(계약 변경 기록 T3a).",
+      "evidence": [
+        "src/ops/session.js:212"
+      ]
+    },
+    {
+      "what": "hook.log와 512KB 회전",
+      "why": "hook은 실패해도 출력하지 않으므로 원인을 남길 곳(NFR-12). 쌓이기만 하지 않게(NFR-04).",
+      "evidence": [
+        "src/hook/log.js:7"
+      ]
+    },
+    {
+      "what": "앱의 userData를 koguma-app으로 분리, 스스로 뜰 때 키보드 focus를 가져가지 않음",
+      "why": "앱 이름 때문에 Electron 기본 profile 폴더가 KOGUMA_HOME 기본값과 겹치고, 확인 중 사용자의 키보드 입력을 빼앗은 일이 있어서(계약 변경 기록 T4).",
+      "evidence": [
+        "app/main.js:207",
+        "app/main.js:162"
+      ]
+    },
+    {
+      "what": "install.sh, uninstall.sh(CLI link, plugin user scope 등록, 앱 복사, 선택 로그인 항목)",
+      "why": "계약 2절의 설치 단계.",
+      "evidence": [
+        "scripts/install.sh:41",
+        "scripts/install.sh:52",
+        "scripts/install.sh:64"
+      ]
+    }
+  ],
+  "deviations": [
+    {
+      "what": "다음 행동을 갱신하는 시점",
+      "proposal": "작업 세션이 응답을 마칠 때 자기 task의 다음 행동을 갱신한다(FR-57, G-06).",
+      "actual": "응답마다 쓰지 않는다. '여기까지'에서 확인받은 값, 그리고 하다 맒이 된 task에 한해 응답이 끝날 때 별도 process가 claude -p로 요약해 적는다.",
+      "evidence": [
+        "src/hook/main.js:160",
+        "src/hook/summarize.js:78",
+        "docs/contract.md:370"
+      ]
+    },
+    {
+      "what": "끝내거나 내려놓은 직후의 이동과 '보드 위의 마지막 task'",
+      "proposal": "도착하는 세션이 어디에서, 어디로, 왜를 기록한다. 보드 위의 마지막 task는 FOCUS가 task면 그 task, 아니면 가장 최근 전환의 떠나온 task.",
+      "actual": "task done, task park, task set done/park/drop이 FOCUS를 지워, 그 직후 다른 곳에 도착하면 전환이 기록되지 않고 거울의 마지막 task가 더 예전 전환의 task가 된다(임시 저장소에서 재현). 닫힌 task는 마지막 task에서 뺀다.",
+      "evidence": [
+        "src/board.js:149",
+        "src/ops/read.js:78"
+      ]
+    },
+    {
+      "what": "설정 keep_days의 뜻",
+      "proposal": "버린 것, 닫힌 제안, 세션 행의 보관 기간.",
+      "actual": "local.db의 hook 세션 상태 행을 지우는 데만 쓴다. 원본의 행은 지우지 않는다.",
+      "evidence": [
+        "src/ops/claude.js:119",
+        "src/schema.sql:71"
+      ]
+    },
+    {
+      "what": "표지 없이 띄운 세션",
+      "proposal": "다른 세션이 띄운 세션은 띄운 쪽의 task를 물려받아 세션 목록에만 남는다(FR-50).",
+      "actual": "Rex 탭처럼 표지 없이 띄운 interactive 세션은 규칙에 따라 agent가 --unrelated로 표시하고, 부모 task를 물려받지 않는다.",
+      "evidence": [
+        "plugin/rules/session.md:56",
+        "src/ops/session.js:136"
+      ]
+    },
+    {
+      "what": "보드와 무관한 세션의 범위",
+      "proposal": "세션이 스스로 보드와 무관하다고 선언한 짧은 세션.",
+      "actual": "선언은 그 세션이 끝날 때까지 이어진다. 같은 세션에서 이어서 하는 실제 일은 보드에 들어오지 않는다.",
+      "evidence": [
+        "src/ops/session.js:136",
+        "src/ops/session.js:101"
+      ]
+    },
+    {
+      "what": "처음 채우기의 시작",
+      "proposal": "설치의 마지막 단계로 정리 대화를 연다(FR-15, 여정 1).",
+      "actual": "install.sh는 /koguma:sort를 치라고 출력만 하고, 사용자가 새 세션에서 쳐야 시작된다.",
+      "evidence": [
+        "scripts/install.sh:83"
+      ]
+    },
+    {
+      "what": "이유와 사유의 길이",
+      "proposal": "다음 행동의 이유와 전환 사유는 50자 안팎.",
+      "actual": "next_why와 switch.reason은 60자에서 자른다(한 줄류 80자, 제목 60자).",
+      "evidence": [
+        "src/board.js:19"
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q-01",
+      "text": "보드 창 구성: Doing만 펼치고 나머지를 접을지, 4열 칸반을 유지할지.",
+      "current": "결정대로 W1: 최근 전환, 하다 만 task, 펼친 Doing 카드, 접은 Todo, Backlog, Done 3열, 아래 막대의 제안함, 덤프, 내려놓은 task."
+    },
+    {
+      "id": "Q-02",
+      "text": "에픽의 상태를 손으로 옮기는가, task에서 계산하는가.",
+      "current": "Backlog와 Todo는 epic add와 epic move로 손으로, Doing은 세션 도착 때 자동, Done은 epic done(세션은 epic_last 뒤 확인을 받아서만, 사용자는 언제든)."
+    },
+    {
+      "id": "Q-03",
+      "text": "한 세션이 task 여러 개에 걸칠 때 도중의 이동을 어떻게 잡는가.",
+      "current": "same 판정마다 연결된 task 한 줄을 싣고, agent가 다른 일로 읽으면 다시 bind해 같은 도착 처리로 전환을 기록한다."
+    },
+    {
+      "id": "Q-04",
+      "text": "왕복으로 치는 간격. 몇 분 안에 돌아오면 전환 기록을 지울 것인가.",
+      "current": "debounce_min=0이고 읽는 코드가 없다. 왕복도 전환으로 남고 지우지 않는다."
+    },
+    {
+      "id": "Q-05",
+      "text": "보드와 무관한 짧은 세션.",
+      "current": "session bind --unrelated로 kind가 unrelated가 되어 그 세션의 입력은 끝까지 skip이고, FOCUS와 떠나온 task는 그대로다."
+    },
+    {
+      "id": "Q-06",
+      "text": "P1에 수동 내려놓기를 넣는가.",
+      "current": "task park(세션의 '여기까지')와 task set --state park(정리 대화)가 있다."
+    },
+    {
+      "id": "Q-07",
+      "text": "덤프 칸이 N에 들어가는 조건.",
+      "current": "N에 넣지 않고 개수만 보인다. last_asked_at은 비어 있다."
+    },
+    {
+      "id": "Q-08",
+      "text": "전환 기록을 얼마 동안, 몇 건까지 남기는가.",
+      "current": "trail_keep=50건. 기간으로는 지우지 않는다."
+    },
+    {
+      "id": "Q-09",
+      "text": "문턱의 수치(권유, 잠금, 쪼개기 권유, 풀림).",
+      "current": "nudge_at=5, split_nudge_at=3이 첫 값으로 저장만 되어 있고 쓰지 않는다. lock_at은 비어 있다."
+    },
+    {
+      "id": "Q-10",
+      "text": "작업 세션의 편집 금지는 관례인가, 강제인가.",
+      "current": "관례. 규칙이 편집용 명령을 쓰지 말라고 하고, 명령이 거부하는 것은 --session이 붙은 adopt(자기 제안만)와 세션용 epic done(다 닫혔을 때만)뿐이다."
+    },
+    {
+      "id": "Q-11",
+      "text": "VM의 저장 형식과 실시간 반영.",
+      "current": "이 Mac의 SQLite 파일 하나(board.db, WAL)와 local.db. 반영은 쓰기마다 meta.rev를 올리고 koguma watch(0.4초 간격)와 앱의 5초 polling으로 한다."
+    },
+    {
+      "id": "Q-12",
+      "text": "Done과 버린 것의 보관, Done을 화면에서 빼는 시점.",
+      "current": "Done 에픽은 Done 열에 계속 보이고, 버린 에픽과 task는 화면에서 빠질 뿐 지우지 않는다."
+    },
+    {
+      "id": "Q-13",
+      "text": "프로젝트는 이름표인가, 화면을 거르는 기준인가.",
+      "current": "이름표. 에픽은 반드시 프로젝트에 속한다. 닫힌 에픽만 남은 프로젝트를 보관하면 화면에서 빠진다."
+    },
+    {
+      "id": "Q-14",
+      "text": "VM에 닿지 못할 때의 화면, 세션의 쓰기, 놓친 전환과 낡은 FOCUS.",
+      "current": "VM이 없다. 저장소가 잠기거나 깨지면 hook은 조용히 빠지고 hook.log에만 남기며, 앱은 마지막 내용을 두고 '닿지 못함'을 보인다. 쓰기를 모아 두었다 보내지 않는다."
+    },
+    {
+      "id": "Q-15",
+      "text": "회사 장비에서 개인 VM으로 상시 접속해도 되는가.",
+      "current": ""
+    },
+    {
+      "id": "Q-16",
+      "text": "Claude Code 동작에 대한 기술 가정의 확인(실험 목록).",
+      "current": "T1에서 Claude Code 2.1.348로 실측해 계약 10절에 반영했다: UserPromptSubmit의 additionalContext, Stop, Interrupt, SessionEnd를 쓰고, /clear는 id를 바꾸므로 session.continue로 잇고, 띄운 세션은 표지와 조상 process로 가리며, 응답마다 갱신은 7초와 API 1회가 들어 하지 않는다."
+    },
+    {
+      "id": "Q-17",
+      "text": "세션이 사용자에게 무엇을 어떻게 보이는가.",
+      "current": "hook은 additionalContext만 쓰고 systemMessage는 쓰지 않는다. 사용자에게 하는 말은 agent가 답변 안에서 `koguma`로 시작하는 줄로 하고, 질문에 N을 함께 말한다."
+    },
+    {
+      "id": "Q-18",
+      "text": "긴 공백의 시간.",
+      "current": "idle_gap_hours=6."
+    },
+    {
+      "id": "Q-19",
+      "text": "일하는 중인 세션의 세부(grace, 그 이동의 사유, 돌아오지 않을 때).",
+      "current": "wait_grace_min=10. 일하는 중인 세션을 두고 옮겨도 switch로 기록하고 사유를 묻는다('…에서 넘어왔습니다'). 그 세션이 grace를 넘기면 task가 하다 맒이 되고 left_at은 마지막 응답 시각이다(사용자 확인이 필요한 첫 값). responding은 마지막 입력에서 두 시간 뒤에는 믿지 않는다."
+    },
+    {
+      "id": "Q-20",
+      "text": "기간의 수치(오래 내려놓음, 지우는 기간, 열린 task의 세션 행).",
+      "current": "park_stale_days=7. keep_days=30은 local.db의 hook 세션 상태에만 쓴다. 세션 행과 task_session은 지우지 않아 예전 세션을 늘 찾을 수 있다."
+    },
+    {
+      "id": "Q-21",
+      "text": "다음 행동을 언제 쓰는가.",
+      "current": "응답마다 쓰지 않는다. '여기까지'의 park, 그리고 하다 맒이 된 task를 응답이 끝날 때 claude -p(haiku)로 요약해 쓴다."
+    },
+    {
+      "id": "Q-22",
+      "text": "잠금의 부작용(쪼개기와 채택까지 막음 등).",
+      "current": ""
+    },
+    {
+      "id": "Q-23",
+      "text": "세션에서 채택할 때 받는 것.",
+      "current": "'지금 한다'면 끝의 조건 한 줄을 묻고 proposal adopt --session(에픽이면 --project도)을 부른다. 답 없이 다른 것을 시키면 채택하지 않는다. 프로젝트 이름은 묻지 않고 보드의 이름이나 작업 폴더 이름으로 고른다."
+    },
+    {
+      "id": "Q-24",
+      "text": "정리 대화의 입력도 전환인가, 권유를 수락한 세션이 정리 대화가 되는가.",
+      "current": "정리 대화(tidy)의 입력은 전환이 아니다. 연결한 적 없는 세션에서 /koguma:sort를 치면 tidy가 되고, 작업한 적 있는 세션에서 치면 세션은 그대로이며 그 입력만 도착으로 치지 않는다. 권유는 없다."
+    },
+    {
+      "id": "Q-25",
+      "text": "SESSION의 cwd와 transcript_path가 회사의 내부 식별자인가.",
+      "current": "결정대로 local.db에만 두고 export에서 뺀다. 다른 머신의 세션이면 머신 이름과 세션 id만 보인다."
+    },
+    {
+      "id": "Q-26",
+      "text": "같은 제안의 중복, task 미정 제안을 버린 뒤, 에픽을 닫을 때의 대기 제안.",
+      "current": "중복을 거르지 않는다. task 미정 제안을 버려도 세션은 그 에픽의 task 미정에 그대로 연결된다. 에픽을 닫으면 task 미정 세션은 풀리지만 그 에픽의 대기 제안은 pending으로 남고, 정리 차례가 새 task로 채택할 때 에픽을 다시 고르게 한다. 에픽을 지우면 제안의 에픽만 비운다."
+    }
+  ],
+  "data_model": [
+    {
+      "table": "meta",
+      "columns": [
+        "key",
+        "value"
+      ],
+      "diff_from_proposal": "제안서에 없다. schema_version과 rev(쓰기 transaction마다 오르고 watch가 본다)."
+    },
+    {
+      "table": "project",
+      "columns": [
+        "id",
+        "name",
+        "created_at",
+        "archived_at"
+      ],
+      "diff_from_proposal": "name이 UNIQUE다."
+    },
+    {
+      "table": "epic",
+      "columns": [
+        "id",
+        "project_id",
+        "title",
+        "done_when",
+        "purpose",
+        "status",
+        "split_done",
+        "pos",
+        "created_at",
+        "closed_at"
+      ],
+      "diff_from_proposal": ""
+    },
+    {
+      "table": "task",
+      "columns": [
+        "id",
+        "epic_id",
+        "title",
+        "state",
+        "pos",
+        "next_step",
+        "next_why",
+        "next_updated_at",
+        "prev_next",
+        "resume_when",
+        "left_at",
+        "parked_at",
+        "receipt",
+        "created_at",
+        "closed_at"
+      ],
+      "diff_from_proposal": "prev_next는 {next_step, next_why} JSON 글이다. receipt는 비어 있다(P2)."
+    },
+    {
+      "table": "session",
+      "columns": [
+        "id",
+        "host",
+        "kind",
+        "parent_session_id",
+        "place",
+        "epic_id",
+        "task_id",
+        "bound_by",
+        "bind_from_state",
+        "pending_start",
+        "last_input_at",
+        "responding",
+        "last_response_at",
+        "created_at"
+      ],
+      "diff_from_proposal": "place(unbound, task, unassigned, off_board), pending_start, created_at을 더했고 kind에 tidy를 더했다. cwd와 transcript_path는 local.db의 session_local로 옮겼다."
+    },
+    {
+      "table": "task_session",
+      "columns": [
+        "task_id",
+        "session_id",
+        "first_at",
+        "last_at"
+      ],
+      "diff_from_proposal": "별도 표로 정했다(제안서는 task의 필드가 될 수도 있다고 함)."
+    },
+    {
+      "table": "switch",
+      "columns": [
+        "id",
+        "at",
+        "kind",
+        "from_kind",
+        "from_epic_id",
+        "from_task_id",
+        "from_session_id",
+        "to_kind",
+        "to_epic_id",
+        "to_task_id",
+        "to_session_id",
+        "reason",
+        "reason_source"
+      ],
+      "diff_from_proposal": ""
+    },
+    {
+      "table": "focus",
+      "columns": [
+        "id",
+        "session_id",
+        "kind",
+        "epic_id",
+        "task_id",
+        "since"
+      ],
+      "diff_from_proposal": "id=1 한 행으로 강제한다. 그 task를 끝내거나 내려놓거나 버리면 행이 지워진다."
+    },
+    {
+      "table": "proposal",
+      "columns": [
+        "id",
+        "text",
+        "kind",
+        "epic_id",
+        "source",
+        "session_id",
+        "state",
+        "adopted_ref",
+        "created_at",
+        "closed_at"
+      ],
+      "diff_from_proposal": "closed_at을 더했다. adopted_ref는 'e3', 't12' 같은 글이다."
+    },
+    {
+      "table": "dump_item",
+      "columns": [
+        "id",
+        "text",
+        "created_at",
+        "last_asked_at"
+      ],
+      "diff_from_proposal": ""
+    },
+    {
+      "table": "settings",
+      "columns": [
+        "key",
+        "value"
+      ],
+      "diff_from_proposal": "설정마다 열을 두지 않고 key와 value의 표로 했다. summary_model을 더했다."
+    },
+    {
+      "table": "session_local (local.db)",
+      "columns": [
+        "session_id",
+        "cwd",
+        "transcript_path",
+        "updated_at"
+      ],
+      "diff_from_proposal": "제안서에 없다. SESSION의 cwd와 transcript_path를 이 머신에만 둔다."
+    },
+    {
+      "table": "hook_session (local.db)",
+      "columns": [
+        "session_id",
+        "pid",
+        "spawned",
+        "parent_session_id",
+        "board_sent",
+        "last_message",
+        "summarized_for",
+        "end_reason",
+        "updated_at"
+      ],
+      "diff_from_proposal": "제안서에 없다. hook의 세션 상태와 마지막 응답 앞 4000자(요약용, 덮어씀)."
+    }
+  ],
+  "commands": [
+    {
+      "cmd": "koguma view",
+      "who": "app",
+      "does": "화면용 JSON. 앱이 읽는 유일한 것."
+    },
+    {
+      "cmd": "koguma show",
+      "who": "user",
+      "does": "보드 전체를 사람이 읽는 글로(W1의 순서)."
+    },
+    {
+      "cmd": "koguma trail [--limit 10]",
+      "who": "user",
+      "does": "최근 전환."
+    },
+    {
+      "cmd": "koguma count [--json]",
+      "who": "user",
+      "does": "정리할 것 N과 내역(하다 만 task, 제안, 오래 내려놓음)."
+    },
+    {
+      "cmd": "koguma where <task>",
+      "who": "session,sort",
+      "does": "그 task로 돌아가는 방법(세션 목록, 같은 머신이면 resume 명령)과 다음 행동."
+    },
+    {
+      "cmd": "koguma watch",
+      "who": "app",
+      "does": "원본이 바뀔 때마다 {\"rev\":N} 한 줄(0.4초 간격으로 봄). 끝나지 않는다."
+    },
+    {
+      "cmd": "koguma hook session-start",
+      "who": "hook",
+      "does": "cwd와 transcript 경로를 local.db에 적고 띄운 세션을 가린다. /clear면 이전 세션을 잇고, 작업 세션이면 규칙을 싣는다."
+    },
+    {
+      "cmd": "koguma hook prompt",
+      "who": "hook",
+      "does": "사용자가 친 입력이면 판정(hook.prompt)을 하고 agent용 문맥을 낸다. /koguma:sort면 tidy로 표시한다."
+    },
+    {
+      "cmd": "koguma hook stop",
+      "who": "hook",
+      "does": "마지막 응답 앞 4000자를 local.db에 적고, background 작업이 없으면 응답 끝을 표시하고 요약할 task가 있으면 요약 process를 띄운다."
+    },
+    {
+      "cmd": "koguma hook interrupt",
+      "who": "hook",
+      "does": "Esc로 끊긴 응답의 끝을 표시한다(마지막 응답은 적지 않음)."
+    },
+    {
+      "cmd": "koguma hook session-end",
+      "who": "hook",
+      "does": "세션이 끝난 이유를 적고 응답 끝을 표시한다."
+    },
+    {
+      "cmd": "koguma hook summarize",
+      "who": "hook",
+      "does": "하다 맒이 된 task의 다음 행동을 claude -p로 요약해 적는다(떼어 띄운 process)."
+    },
+    {
+      "cmd": "(op) hook.prompt",
+      "who": "hook",
+      "does": "판정(계약 7.1): 세션 행, skip, 긴 공백, unbound, 도착 처리."
+    },
+    {
+      "cmd": "(op) hook.stop",
+      "who": "hook",
+      "does": "세션의 responding=0, last_response_at."
+    },
+    {
+      "cmd": "(op) local.session",
+      "who": "hook",
+      "does": "세션의 cwd와 transcript 경로를 local.db에."
+    },
+    {
+      "cmd": "(op) local.hook",
+      "who": "hook",
+      "does": "hook_session 행을 읽거나 고친다. 세션 시작 때 keep_days보다 오래된 행을 지운다."
+    },
+    {
+      "cmd": "(op) local.cleared",
+      "who": "hook",
+      "does": "같은 claude process에서 5분 안에 /clear로 끝난 직전 세션을 찾는다."
+    },
+    {
+      "cmd": "(op) session.continue",
+      "who": "hook",
+      "does": "이전 세션의 kind, 자리, 연결을 새 세션으로 옮긴다(전환 없음)."
+    },
+    {
+      "cmd": "(op) summary.targets",
+      "who": "hook",
+      "does": "다음 행동이 낡은 하다 맒 task와 요약할 글, summary_model."
+    },
+    {
+      "cmd": "(op) task.autonext",
+      "who": "hook",
+      "does": "요약한 다음 행동을 적는다. 이미 최신이거나 task가 open이 아니면 적지 않는다."
+    },
+    {
+      "cmd": "koguma session bind --session S --task T [--by inferred|asked]",
+      "who": "session",
+      "does": "세션을 task에 연결하고 도착 처리. 판정 객체를 돌려준다."
+    },
+    {
+      "cmd": "koguma session bind --session S --epic E --propose \"작업 한 줄\"",
+      "who": "session",
+      "does": "task 미정으로 연결하고 task 후보를 제안함에 넣는다."
+    },
+    {
+      "cmd": "koguma session bind --session S --off-board --propose \"새 일 한 줄\"",
+      "who": "session",
+      "does": "보드 밖으로 두고 에픽 후보를 제안함에 넣는다. 거울(mirror)을 돌려준다."
+    },
+    {
+      "cmd": "koguma session bind --session S --unrelated",
+      "who": "session",
+      "does": "보드와 무관(kind unrelated)으로 표시하고 연결을 푼다."
+    },
+    {
+      "cmd": "koguma session bind --session S --tidy",
+      "who": "sort",
+      "does": "정리 대화로 표시한다. 작업한 적 있는 user 세션이면 바꾸지 않는다(kept)."
+    },
+    {
+      "cmd": "koguma switch reason --session S \"사유\" [--source inferred|asked|none]",
+      "who": "session",
+      "does": "이 세션에 마지막으로 도착한 사유 빈 전환에 사유를 붙이거나 none으로 닫는다."
+    },
+    {
+      "cmd": "koguma task next --session S \"다음 행동\" --why \"이유\"",
+      "who": "session",
+      "does": "연결된 task의 다음 행동을 덮어쓴다(규칙은 시키지 않는다)."
+    },
+    {
+      "cmd": "koguma task done --session S",
+      "who": "session",
+      "does": "연결된 task를 완료로, 연결을 푼다. epic_last를 돌려준다."
+    },
+    {
+      "cmd": "koguma task park --session S --next .. --why .. --resume-when ..",
+      "who": "session",
+      "does": "연결된 task를 내려놓음으로, 연결을 푼다."
+    },
+    {
+      "cmd": "koguma epic done --session S",
+      "who": "session",
+      "does": "다 쪼갠 에픽의 task가 모두 닫혔을 때만 그 에픽을 Done으로."
+    },
+    {
+      "cmd": "koguma propose \"한 줄\" [--session S] [--kind epic|task] [--epic E]",
+      "who": "session,user",
+      "does": "제안함에 넣기(세션이 있으면 found, 없으면 user)."
+    },
+    {
+      "cmd": "koguma proposal adopt R --session S --done-when .. --project .. [--title ..] [--task-title ..]",
+      "who": "session",
+      "does": "자기가 낸 제안의 채택. 만든 task에 그 자리에서 연결된다."
+    },
+    {
+      "cmd": "koguma project add <이름>",
+      "who": "sort,user",
+      "does": "프로젝트 만들기(보관된 것이면 보관을 푼다)."
+    },
+    {
+      "cmd": "koguma project archive P",
+      "who": "sort,user",
+      "does": "닫힌 에픽만 남은 프로젝트를 보관(화면에서 뺌)."
+    },
+    {
+      "cmd": "koguma epic add --project <이름> --title .. --done-when .. [--status backlog|todo] [--purpose ..]",
+      "who": "sort,user",
+      "does": "에픽 만들기. 프로젝트가 없으면 만든다. 기본 todo."
+    },
+    {
+      "cmd": "koguma epic edit E [--title ..] [--done-when ..] [--purpose ..] [--project ..] [--split-done yes|no]",
+      "who": "sort,user",
+      "does": "에픽 고치기."
+    },
+    {
+      "cmd": "koguma epic move E --status backlog|todo",
+      "who": "sort,user",
+      "does": "Backlog와 Todo 사이만 옮긴다."
+    },
+    {
+      "cmd": "koguma epic done E",
+      "who": "sort,user",
+      "does": "에픽을 Done으로 닫고 남은 task를 버림으로."
+    },
+    {
+      "cmd": "koguma epic drop E",
+      "who": "sort,user",
+      "does": "에픽을 버리고 남은 task를 버림으로."
+    },
+    {
+      "cmd": "koguma epic delete E",
+      "who": "sort,user",
+      "does": "잘못 만든 에픽을 task, 세션 목록, 그것을 가리키는 전환 기록과 함께 지운다."
+    },
+    {
+      "cmd": "koguma task add --epic E --title .. [--next .. --why ..]",
+      "who": "sort,user",
+      "does": "task 만들기."
+    },
+    {
+      "cmd": "koguma task edit T [--title ..] [--next .. --why ..] [--resume-when ..] [--epic E]",
+      "who": "sort,user",
+      "does": "task 고치기와 다른 에픽으로 이동(상태와 연결 유지)."
+    },
+    {
+      "cmd": "koguma task set T --state done|drop|park|todo [--next .. --why ..] [--resume-when ..]",
+      "who": "sort,user",
+      "does": "상태 전이 표대로 상태 바꾸기. todo는 버린 task의 되살림만."
+    },
+    {
+      "cmd": "koguma task delete T",
+      "who": "sort,user",
+      "does": "잘못 만든 task를 세션 목록, 전환 기록과 함께 지운다."
+    },
+    {
+      "cmd": "koguma proposal adopt R --as epic --project .. --done-when .. [--title ..] [--task-title ..]",
+      "who": "sort,user",
+      "does": "에픽과 첫 task로 채택."
+    },
+    {
+      "cmd": "koguma proposal adopt R --as task [--epic E] [--title ..]",
+      "who": "sort,user",
+      "does": "새 task로 채택."
+    },
+    {
+      "cmd": "koguma proposal adopt R --into T",
+      "who": "sort,user",
+      "does": "기존 task에 넣는다(adopted_ref만)."
+    },
+    {
+      "cmd": "koguma proposal dump R",
+      "who": "sort,user",
+      "does": "제안을 덤프 칸으로 보낸다."
+    },
+    {
+      "cmd": "koguma proposal drop R",
+      "who": "sort,user",
+      "does": "제안을 버린다."
+    },
+    {
+      "cmd": "koguma dump add \"a,b\"",
+      "who": "sort,user",
+      "does": "쉼표로 나눠 덤프 칸에 넣는다."
+    },
+    {
+      "cmd": "koguma dump remove D",
+      "who": "sort,user",
+      "does": "덤프 항목을 지운다."
+    },
+    {
+      "cmd": "koguma dump propose D \"끝이 있는 일 한 줄\"",
+      "who": "sort,user",
+      "does": "덤프 항목에서 떼어 낸 한 줄을 제안함에(항목은 남김)."
+    },
+    {
+      "cmd": "koguma sort queue",
+      "who": "sort",
+      "does": "정리 대화가 하나씩 보여 줄 차례와 선택지."
+    },
+    {
+      "cmd": "koguma seed candidates [--days 14]",
+      "who": "sort",
+      "does": "처음 채우기의 재료: 최근 transcript를 폴더별로 묶은 첫 입력 80자."
+    },
+    {
+      "cmd": "koguma settings get",
+      "who": "sort,user",
+      "does": "설정 보기."
+    },
+    {
+      "cmd": "koguma settings set <key> <value>",
+      "who": "user",
+      "does": "설정 바꾸기(summary_model만 글자 값)."
+    },
+    {
+      "cmd": "koguma export [파일]",
+      "who": "user",
+      "does": "원본의 표 전체를 JSON 한 묶음으로."
+    },
+    {
+      "cmd": "koguma import <파일>",
+      "who": "user",
+      "does": "비어 있는 원본에만 가져온다."
+    },
+    {
+      "cmd": "koguma init",
+      "who": "user",
+      "does": "저장소를 만들고 설정의 첫 값을 넣는다(install.sh가 부름)."
+    }
+  ],
+  "settings": [
+    {
+      "key": "idle_gap_hours",
+      "default": "6",
+      "used": true,
+      "does": "user 세션의 마지막 입력에서 이 시간이 지나면 now task를 모두 하다 맒으로, 첫 입력은 새로 시작(src/ops/session.js:108)."
+    },
+    {
+      "key": "wait_grace_min",
+      "default": "10",
+      "used": true,
+      "does": "응답을 마친 뒤 이 분 동안 그 세션을 일하는 중으로 본다(src/board.js:182)."
+    },
+    {
+      "key": "park_stale_days",
+      "default": "7",
+      "used": true,
+      "does": "내려놓은 지 이 날수가 지난 task를 오래 내려놓은 task로 N에 넣는다(src/board.js:93)."
+    },
+    {
+      "key": "trail_keep",
+      "default": "50",
+      "used": true,
+      "does": "전환 기록을 이 건수까지 두고 넘는 오래된 행을 지운다(src/board.js:306)."
+    },
+    {
+      "key": "keep_days",
+      "default": "30",
+      "used": true,
+      "does": "local.db의 hook 세션 상태 행을 지우는 기간(src/ops/claude.js:119). 제안서의 뜻(버린 것, 닫힌 제안, 세션 행)으로는 쓰지 않는다."
+    },
+    {
+      "key": "nudge_at",
+      "default": "5",
+      "used": false,
+      "does": "정리 권유의 문턱. 읽는 코드가 없다(FR-41을 MVP에서 뺌)."
+    },
+    {
+      "key": "split_nudge_at",
+      "default": "3",
+      "used": false,
+      "does": "쪼개기 권유의 문턱. 읽는 코드가 없다."
+    },
+    {
+      "key": "debounce_min",
+      "default": "0",
+      "used": false,
+      "does": "왕복으로 치는 간격. 읽는 코드가 없다(왕복 판정을 MVP에서 뺌)."
+    },
+    {
+      "key": "lock_at",
+      "default": "null",
+      "used": false,
+      "does": "신규 착수 잠금 문턱(P2). 비어 있다."
+    },
+    {
+      "key": "summary_model",
+      "default": "haiku",
+      "used": true,
+      "does": "다음 행동 요약에 쓰는 claude -p의 model(src/ops/claude.js:99). 글자 값."
+    }
+  ]
+}

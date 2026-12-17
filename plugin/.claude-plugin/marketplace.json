@@ -1,0 +1,6 @@
+{
+  "name": "koguma",
+  "description": "이 Mac의 koguma repo를 그대로 쓰는 로컬 marketplace",
+  "owner": { "name": "koguma" },
+  "plugins": [{ "name": "koguma", "source": "./" }]
+}
