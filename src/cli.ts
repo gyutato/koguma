@@ -10,6 +10,7 @@ export interface CliArgs { _: string[]; [key: string]: string | true | string[] 
 export function parse(argv: string[]): CliArgs {
   const args: CliArgs = { _: [] };
   for (let i = 0; i < argv.length; i++) {
+    // i < argv.length이므로 값이 있다
     const a = argv[i]!;
     if (a.startsWith('--') && a.length > 2) {
       const key = a.slice(2).replaceAll('-', '_');
