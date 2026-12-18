@@ -2,22 +2,16 @@
 // args는 CLI가 parse한 인자(--once, --cols, --rows, --theme, --no-color → once, cols, rows, theme, no_color).
 // io.source는 자료, io.setting은 설정 `theme`의 값이다. 설정을 읽고 source를 만드는 일은 부르는 쪽이 한다.
 import { render, renderToString } from 'ink';
-import { App } from './app.tsx';
+import { App, firstRead } from './app.tsx';
 import { layout, type Status } from './layout.ts';
 import { initialUi, onView } from './model.ts';
 import { queryBackground } from './osc11.ts';
 import { Screen } from './screen.tsx';
 import type { Source } from './source.ts';
 import { chooseTheme, makeTheme, resolveAuto, ThemeError, type Theme, type ThemeName } from './theme.ts';
-import type { View } from './view.ts';
 
-export type BoardArgs = {
-  once?: boolean | string | undefined;
-  cols?: string | number | boolean | undefined;
-  rows?: string | number | boolean | undefined;
-  theme?: string | boolean | undefined;
-  no_color?: boolean | string | undefined;
-};
+/** CLI가 parse한 인자 그대로. 보는 것은 once, cols, rows, theme, no_color이고 값은 문자열이거나 true다. */
+export type BoardArgs = Readonly<Record<string, unknown>>;
 
 export type BoardIO = {
   source: Source;
@@ -32,7 +26,7 @@ export type BoardIO = {
   now?: Date | undefined;
 };
 
-const num = (v: BoardArgs['cols']): number | undefined => {
+const num = (v: unknown): number | undefined => {
   if (typeof v === 'number') return v;
   if (typeof v !== 'string') return undefined;
   const n = Number(v);
@@ -55,10 +49,9 @@ export async function pickTheme(args: BoardArgs, io: BoardIO): Promise<Theme> {
 }
 
 /** 한 장을 글로 그린다(--once, tty 아님). alternate screen과 입력은 쓰지 않는다. */
-export function renderOnce(source: Source, theme: Theme, cols: number, rows: number, now: Date): string {
-  let view: View | null = null;
-  let status: Status = { ok: true, changedAt: null };
-  try { view = source.view(); } catch { status = { ok: false, changedAt: null }; }
+export async function renderOnce(source: Source, theme: Theme, cols: number, rows: number, now: Date): Promise<string> {
+  const { view } = await firstRead(source);
+  const status: Status = { ok: view !== null, changedAt: null };
   const { screen } = layout({ view, ui: onView(initialUi(), view), cols, rows, now, status, toast: null });
   return renderToString(<Screen screen={screen} theme={theme} />, { columns: cols });
 }
@@ -78,11 +71,12 @@ export async function run(args: BoardArgs, io: BoardIO): Promise<number> {
   if (args.once || !stdout.isTTY) {
     const c = cols ?? (stdout.isTTY ? stdout.columns : 120);
     const r = rows ?? (stdout.isTTY ? stdout.rows : 40);
-    stdout.write(renderOnce(io.source, theme, c, r, io.now ?? new Date()) + '\n');
+    stdout.write(await renderOnce(io.source, theme, c, r, io.now ?? new Date()) + '\n');
     return 0;
   }
   const size = cols && rows ? { columns: cols, rows } : undefined;
-  const instance = render(<App source={io.source} theme={theme} size={size} copy={io.copy} />, {
+  const first = await firstRead(io.source);
+  const instance = render(<App source={io.source} first={first} theme={theme} size={size} copy={io.copy} />, {
     stdout,
     stdin: io.stdin ?? process.stdin,
     stderr,

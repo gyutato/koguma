@@ -1,7 +1,7 @@
 // 화면에 넣을 글을 다루는 순수 함수: 정리(tidy), 폭, 줄 꺾기, 시간과 자리의 형식.
 // 폭은 ink가 쓰는 string-width와 같은 함수로 잰다. 그래서 여기서 꺾은 줄은 ink가 잰 폭과 어긋나지 않는다.
 import stringWidth from 'string-width';
-import type { Place } from './view.ts';
+import type { TrailPlace } from './view.ts';
 
 /**
  * 화면에 넣는 모든 글이 거치는 한 함수.
@@ -81,7 +81,7 @@ export function padStartCells(s: string, n: number): string {
 }
 
 /** 전환의 한쪽을 글로. 보드 밖이면 제안의 글을 붙인다. 넘기는 값은 tidy하지 않은 원래 값이다. */
-export function placeText(p: Place | null | undefined, offBoardLabel?: string | null): string {
+export function placeText(p: Pick<TrailPlace, 'kind' | 'project' | 'epic' | 'task'> & { label?: string | null } | null | undefined, offBoardLabel?: string | null): string {
   if (!p) return '';
   if (p.kind === 'task') return `${tidy(p.project)} / ${tidy(p.task)}`;
   if (p.kind === 'unassigned') return `${tidy(p.project)} / ${tidy(p.epic)} (task 미정)`;

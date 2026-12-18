@@ -164,24 +164,24 @@ test('창: 위로 넘치면 첫 줄, 아래가 남으면 마지막 줄을 안내
   assert.equal(ensureVisible(30, 6, 0, 0, 3), 0);
 });
 
-test('fileSource: 파일이 바뀌면 rev가 오르고, 없거나 깨졌으면 throw', () => {
+test('fileSource: 파일이 바뀌면 rev가 오르고, 없거나 깨졌으면 reject', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'koguma-tui-'));
   try {
     const p = join(dir, 'view.json');
     writeFileSync(p, JSON.stringify(fixture('empty', NOW)));
     const src = fileSource(p);
-    const r1 = src.rev();
-    assert.equal(src.rev(), r1, '바뀌지 않으면 같다');
-    assert.equal(src.view().n.total, 0);
+    const r1 = await src.rev();
+    assert.equal(await src.rev(), r1, '바뀌지 않으면 같다');
+    assert.equal((await src.view()).n.total, 0);
     writeFileSync(p, JSON.stringify(fixture('typical', NOW)));
     utimesSync(p, new Date(), new Date(Date.now() + 5000));
-    const r2 = src.rev();
+    const r2 = await src.rev();
     assert.ok(r2 > r1);
-    assert.equal(src.view().n.total, 3);
+    assert.equal((await src.view()).n.total, 3);
     writeFileSync(p, '{ 깨진');
-    assert.throws(() => src.view());
+    await assert.rejects(src.view());
     unlinkSync(p);
-    assert.throws(() => src.rev());
+    await assert.rejects(src.rev());
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -4,7 +4,7 @@
 import { attnKeys, resolveSel, type Metrics, type RegionId, type UiState } from './model.ts';
 import type { Role } from './theme.ts';
 import { ago, clock, padStartCells, placeText, tidy, trailTime, wrapCells } from './text.ts';
-import type { DoingEpic, LeftOpen, Parked, Proposal, TrailItem, View } from './view.ts';
+import type { DoingEpic, LeftOpenTask, ParkedTask, ProposalInfo, TrailItem, View } from './view.ts';
 
 export type Span = { t: string; role: Role; inv?: boolean };
 /**
@@ -125,7 +125,8 @@ function header(f: Frame, wide: boolean): [Row, Row] {
   const cur = v?.now ?? null;
   let l2: Row = blank();
   if (cur && v) {
-    const off = v.trail[0]?.to.kind === 'off_board' ? v.trail[0].to.label : null;
+    const last = v.trail[0]?.to;
+    const off = last?.kind === 'off_board' ? last.label : null;
     const since = ago(cur.since, f.now);
     l2 = {
       left: [
@@ -167,7 +168,7 @@ const detail = (key: string, value: string, role: Role = 'text'): Row => ({
   left: [sp(INDENT, 'faint'), sp(key, 'faint'), sp(value, role)],
 });
 
-function openRows(o: LeftOpen, now: Date, selected: boolean, focused: boolean, w: number): Row[] {
+function openRows(o: LeftOpenTask, now: Date, selected: boolean, focused: boolean, w: number): Row[] {
   const rows = [itemHead(ago(o.left_at, now), o.title, 'strong', [sp('  ', 'text'), sp(o.project, 'faint')], selected, focused)];
   if (o.next_step) rows.push(detail('다음  ', o.next_step));
   if (!selected) return rows;
@@ -178,21 +179,21 @@ function openRows(o: LeftOpen, now: Date, selected: boolean, focused: boolean, w
     const lines = wrapCells(cmd, Math.max(10, w - 14));
     lines.forEach((l, i) => rows.push(i === 0 ? detail('↩     ', l) : { left: [sp(`${INDENT}      `, 'faint'), sp(l, 'text')] }));
   } else if (r?.session_id) {
-    rows.push(detail('↩     ', `세션 ${r.session_id.slice(0, 8)}${r.here ? '' : ` (${r.host})`}`, 'faint'));
+    rows.push(detail('↩     ', `세션 ${r.session_id.slice(0, 8)}${r.here || !r.host ? '' : ` (${r.host})`}`, 'faint'));
   } else {
     rows.push(detail('↩     ', '돌아갈 세션이 없습니다', 'faint'));
   }
   return rows;
 }
 
-function staleRows(p: Parked, now: Date, selected: boolean, focused: boolean): Row[] {
+function staleRows(p: ParkedTask, now: Date, selected: boolean, focused: boolean): Row[] {
   const rows = [itemHead(ago(p.parked_at, now), p.title, 'text', [sp('  ', 'text'), sp(p.project, 'faint')], selected, focused)];
   if (p.next_step) rows.push(detail('다음  ', p.next_step));
   if ((selected || !p.next_step) && p.resume_when) rows.push(detail('계기  ', p.resume_when, 'faint'));
   return rows;
 }
 
-function propRow(p: Proposal, now: Date, selected: boolean, focused: boolean): Row {
+function propRow(p: ProposalInfo, now: Date, selected: boolean, focused: boolean): Row {
   return itemHead(ago(p.created_at, now), p.text, 'text', [sp('  ', 'text'), sp(p.kind === 'task' ? 'task 제안' : '에픽 제안', 'faint')], selected, focused);
 }
 
@@ -289,7 +290,7 @@ function trailContent(v: View, now: Date): Row[] {
     const prev = v.trail[i + 1];
     if (s.from && (!prev || placeText(prev.to) !== placeText(s.from))) rows.push({ left: [sp(INDENT, 'faint'), sp(`${placeText(s.from)}에서`, 'faint')] });
     if (s.reason) rows.push({ left: [sp(INDENT, 'faint'), sp(`“${tidy(s.reason)}”`, 'faint')] });
-    else if (s.kind === 'switch' && s.reason_source === null && s.to.kind !== 'off_board') rows.push({ left: [sp(INDENT, 'faint'), sp('사유 대기', 'warn')] });
+    else if (s.kind === 'switch' && s.reason_source === null && s.to?.kind !== 'off_board') rows.push({ left: [sp(INDENT, 'faint'), sp('사유 대기', 'warn')] });
   });
   return rows;
 }

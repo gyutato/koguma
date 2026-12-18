@@ -25,8 +25,21 @@ export function pbcopy(text: string): Promise<void> {
   });
 }
 
+/** 첫 읽기의 결과. 화면을 띄우기 전에 읽어 두어 첫 frame부터 내용이 있게 한다. */
+export type FirstRead = { view: View | null; rev: number | null };
+
+export async function firstRead(source: Source): Promise<FirstRead> {
+  try {
+    const rev = await source.rev();
+    return { view: await source.view(), rev };
+  } catch {
+    return { view: null, rev: null };
+  }
+}
+
 export type AppProps = {
   source: Source;
+  first: FirstRead;
   theme: Theme;
   /** 주면 window 크기 대신 이 크기로 그린다(테스트, --cols/--rows). */
   size?: { columns: number; rows: number } | undefined;
@@ -43,48 +56,44 @@ export type AppProps = {
 
 type Live = { view: View | null; status: Status; ui: UiState; toast: string | null };
 
-export function App({ source, theme, size, clock = () => new Date(), copy = pbcopy, revMs = REV_MS, rereadMs = REREAD_MS, tickMs = TICK_MS, toastMs = TOAST_MS }: AppProps) {
+export function App({ source, first, theme, size, clock = () => new Date(), copy = pbcopy, revMs = REV_MS, rereadMs = REREAD_MS, tickMs = TICK_MS, toastMs = TOAST_MS }: AppProps) {
   const winSize = useWindowSize();
   const cols = size?.columns ?? winSize.columns;
   const rows = size?.rows ?? winSize.rows;
   const { exit } = useApp();
-  const lastRev = useRef<number | null>(null);
+  const lastRev = useRef<number | null>(first.rev);
+  const reading = useRef(false);
   const toastTimer = useRef<NodeJS.Timeout | null>(null);
 
-  // 처음 한 번은 그리기 전에 읽는다
-  const [live, setLive] = useState<Live>(() => {
-    try {
-      const r = source.rev();
-      const v = source.view();
-      lastRev.current = r;
-      return { view: v, status: { ok: true, changedAt: null }, ui: onView(initialUi(), v), toast: null };
-    } catch {
-      return { view: null, status: { ok: false, changedAt: null }, ui: initialUi(), toast: null };
-    }
-  });
+  const [live, setLive] = useState<Live>(() => ({
+    view: first.view, status: { ok: first.view !== null, changedAt: null }, ui: onView(initialUi(), first.view), toast: null,
+  }));
   const [now, setNow] = useState(() => clock());
   const liveRef = useRef(live);
   liveRef.current = live;
 
-  /** rev가 바뀌었거나(force면 언제나) 마지막 읽기가 실패했으면 다시 읽는다. 실패하면 마지막 내용을 둔다. */
-  const read = (force: boolean) => {
-    let r: number;
+  const fail = () => setLive((s) => ({ ...s, status: { ...s.status, ok: false } }));
+
+  /**
+   * rev가 바뀌었거나(force면 언제나) 마지막 읽기가 실패했으면 다시 읽는다. 실패하면 마지막 내용을 둔다.
+   * 한 번에 하나만 돈다: 앞의 읽기가 끝나지 않았으면 이번 것은 건너뛴다(다음 주기가 다시 본다).
+   */
+  const read = async (force: boolean) => {
+    if (reading.current) return;
+    reading.current = true;
     try {
-      r = source.rev();
-    } catch {
-      setLive((s) => ({ ...s, status: { ...s.status, ok: false } }));
-      return;
-    }
-    if (!force && r === lastRev.current && liveRef.current.status.ok) return;
-    try {
-      const v = source.view();
+      const r = await source.rev();
+      if (!force && r === lastRev.current && liveRef.current.status.ok) return;
+      const v = await source.view();
       const changed = lastRev.current !== null && r !== lastRev.current;
       lastRev.current = r;
       const at = clock();
       setNow(at);
       setLive((s) => ({ ...s, view: v, ui: onView(s.ui, v), status: { ok: true, changedAt: changed ? at.getTime() : s.status.changedAt } }));
     } catch {
-      setLive((s) => ({ ...s, status: { ...s.status, ok: false } }));
+      fail();
+    } finally {
+      reading.current = false;
     }
   };
   const readRef = useRef(read);
@@ -98,8 +107,8 @@ export function App({ source, theme, size, clock = () => new Date(), copy = pbco
 
   useEffect(() => {
     const timers: NodeJS.Timeout[] = [];
-    if (revMs) timers.push(setInterval(() => readRef.current(false), revMs));
-    if (rereadMs) timers.push(setInterval(() => readRef.current(true), rereadMs));
+    if (revMs) timers.push(setInterval(() => void readRef.current(false), revMs));
+    if (rereadMs) timers.push(setInterval(() => void readRef.current(true), rereadMs));
     if (tickMs) timers.push(setInterval(() => setNow(clock()), tickMs));
     return () => {
       for (const t of timers) clearInterval(t);
@@ -125,7 +134,7 @@ export function App({ source, theme, size, clock = () => new Date(), copy = pbco
       ui = r.ui;
       if (r.effect === 'quit') { exit(); return; }
       if (r.effect === 'copy') doCopy(layout(frame(s, ui)).metrics.copy);
-      if (r.effect === 'reread') { readRef.current(true); toast('새로 읽었습니다'); }
+      if (r.effect === 'reread') { void readRef.current(true); toast('새로 읽었습니다'); }
     }
     setLive((cur) => ({ ...cur, ui }));
   });

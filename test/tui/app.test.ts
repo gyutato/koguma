@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createElement } from 'react';
 import { render } from 'ink-testing-library';
-import { App, type AppProps } from '../../src/tui/app.tsx';
+import { App, firstRead, type AppProps } from '../../src/tui/app.tsx';
 import { fixture } from '../../src/tui/dev/fixtures.ts';
 import type { Source } from '../../src/tui/source.ts';
 import { makeTheme } from '../../src/tui/theme.ts';
@@ -15,20 +15,20 @@ import { cells, lines, strip } from './ansi.ts';
 const NOW = new Date('2026-12-18T07:10:00.000Z');
 const dark = makeTheme('dark');
 
-/** rev와 view를 바꿀 수 있는 source. fail이면 throw. */
+/** rev와 view를 바꿀 수 있는 source. fail이면 reject. */
 function mutable(v: View) {
   const st = { rev: 1, view: v, fail: false, reads: 0 };
   const source: Source = {
-    rev: () => { if (st.fail) throw new Error('잠김'); return st.rev; },
-    view: () => { if (st.fail) throw new Error('잠김'); st.reads++; return st.view; },
+    rev: async () => { if (st.fail) throw new Error('잠김'); return st.rev; },
+    view: async () => { if (st.fail) throw new Error('잠김'); st.reads++; return st.view; },
   };
   return { st, source };
 }
 
-function mount(source: Source, extra: Partial<AppProps> = {}, cols = 120, rows = 40) {
+async function mount(source: Source, extra: Partial<AppProps> = {}, cols = 120, rows = 40) {
   let t = NOW.getTime();
   const props: AppProps = {
-    source, theme: dark, size: { columns: cols, rows }, clock: () => new Date(t),
+    source, first: await firstRead(source), theme: dark, size: { columns: cols, rows }, clock: () => new Date(t),
     revMs: 0, rereadMs: 0, tickMs: 0, toastMs: 60, ...extra,
   };
   const r = render(createElement(App, props));
@@ -48,7 +48,7 @@ const focusLabel = (raw: string) => lines(raw).flatMap((l) => {
 
 test('한 덩어리로 온 글자 키와 화살표를 모두 차례로 처리한다', async () => {
   const { source } = mutable(fixture('many', NOW));
-  const app = mount(source);
+  const app = await mount(source);
   assert.match(selected(app.frame()), /^▶ +15m/);
   app.stdin.write('jjj');
   await tick();
@@ -70,7 +70,7 @@ test('한 덩어리로 온 글자 키와 화살표를 모두 차례로 처리한
 
 test('tab과 shift+tab으로 영역을 돌고, focus된 영역의 이름표만 반전된다', async () => {
   const { source } = mutable(fixture('typical', NOW));
-  const app = mount(source);
+  const app = await mount(source);
   assert.deepEqual(focusLabel(app.raw()), ['LEFT OPEN']);
   app.stdin.write('\t');
   await tick();
@@ -90,7 +90,7 @@ test('tab과 shift+tab으로 영역을 돌고, focus된 영역의 이름표만 �
 
 test('좁은 화면: t로 TRAIL과 왼쪽 줄기를 바꿔 본다', async () => {
   const { source } = mutable(fixture('typical', NOW));
-  const app = mount(source, {}, 80, 30);
+  const app = await mount(source, {}, 80, 30);
   assert.doesNotMatch(app.frame(), /TRAIL {2}최근 전환/);
   app.stdin.write('t');
   await tick();
@@ -107,7 +107,7 @@ test('c: 고른 하다 만 task의 돌아갈 명령을 복사하고 꼬리 줄�
   const v = fixture('typical', NOW);
   const { source } = mutable(v);
   const copied: string[] = [];
-  const app = mount(source, { copy: async (t) => { copied.push(t); } });
+  const app = await mount(source, { copy: async (t) => { copied.push(t); } });
   app.stdin.write('jc');   // 두 번째 하다 만 task를 고르고 복사(한 덩어리)
   await tick();
   assert.deepEqual(copied, [v.left_open[1]!.return!.command]);
@@ -123,7 +123,7 @@ test('c: 고른 하다 만 task의 돌아갈 명령을 복사하고 꼬리 줄�
 
 test('c: 복사가 실패하면 그렇게 알린다', async () => {
   const { source } = mutable(fixture('typical', NOW));
-  const app = mount(source, { copy: async () => { throw new Error('없음'); } });
+  const app = await mount(source, { copy: async () => { throw new Error('없음'); } });
   app.stdin.write('c');
   await tick();
   assert.match(lines(app.frame()).at(-1)!, /복사하지 못했습니다/);
@@ -133,7 +133,7 @@ test('c: 복사가 실패하면 그렇게 알린다', async () => {
 test('rev가 바뀌면 다시 읽고 ↻ 갱신됨을 보인다. 선택은 항목을 따라간다', async () => {
   const v = fixture('typical', NOW);
   const { st, source } = mutable(v);
-  const app = mount(source, { revMs: 10 });
+  const app = await mount(source, { revMs: 10 });
   app.stdin.write('j');
   await tick();
   assert.match(selected(app.frame()), /물 주기 알림 설정/);
@@ -159,12 +159,12 @@ test('rev가 바뀌면 다시 읽고 ↻ 갱신됨을 보인다. 선택은 항�
 
 test('rev가 그대로면 다시 읽지 않고, 5초 주기 읽기(rereadMs)는 바뀌지 않아도 읽는다', async () => {
   const { st, source } = mutable(fixture('typical', NOW));
-  const app = mount(source, { revMs: 10 });
+  const app = await mount(source, { revMs: 10 });
   const before = st.reads;
   await delay(60);
   assert.equal(st.reads, before);
   app.unmount();
-  const app2 = mount(source, { rereadMs: 15 });
+  const app2 = await mount(source, { rereadMs: 15 });
   const b2 = st.reads;
   await delay(70);
   assert.ok(st.reads >= b2 + 2);
@@ -174,7 +174,7 @@ test('rev가 그대로면 다시 읽지 않고, 5초 주기 읽기(rereadMs)는 
 
 test('읽지 못하면 마지막 내용을 두고 ✕ 닿지 못함, 다시 닿으면 LIVE', async () => {
   const { st, source } = mutable(fixture('typical', NOW));
-  const app = mount(source, { revMs: 10 });
+  const app = await mount(source, { revMs: 10 });
   st.fail = true;
   await delay(50);
   assert.match(lines(app.frame())[0]!, /✕ 닿지 못함/);
@@ -186,8 +186,8 @@ test('읽지 못하면 마지막 내용을 두고 ✕ 닿지 못함, 다시 닿�
 });
 
 test('처음부터 읽지 못해도 그린다', async () => {
-  const source: Source = { rev: () => { throw new Error('x'); }, view: () => { throw new Error('x'); } };
-  const app = mount(source);
+  const source: Source = { rev: async () => { throw new Error('x'); }, view: async () => { throw new Error('x'); } };
+  const app = await mount(source);
   assert.match(app.frame(), /보드를 읽지 못했습니다/);
   assert.match(lines(app.frame())[0]!, /✕ 닿지 못함/);
   app.stdin.write('jjj\t\tc');
@@ -198,7 +198,7 @@ test('처음부터 읽지 못해도 그린다', async () => {
 
 test('r은 바로 다시 읽고, q는 나간다(그 뒤의 키는 받지 않는다)', async () => {
   const { st, source } = mutable(fixture('typical', NOW));
-  const app = mount(source);
+  const app = await mount(source);
   const before = st.reads;
   app.stdin.write('r');
   await tick();
@@ -210,4 +210,24 @@ test('r은 바로 다시 읽고, q는 나간다(그 뒤의 키는 받지 않는�
   app.stdin.write('jjj');
   await tick();
   assert.equal(app.frames.length, n, 'q 뒤의 키는 받지 않는다');
+});
+
+test('읽기는 겹치지 않는다: 앞의 읽기가 끝나지 않았으면 이번 주기는 건너뛴다', async () => {
+  let rev = 1, inFlight = 0, most = 0, views = 0;
+  const v = fixture('typical', NOW);
+  const source: Source = {
+    rev: async () => rev,
+    view: async () => {
+      inFlight++; most = Math.max(most, inFlight); views++;
+      await delay(40);
+      inFlight--;
+      return v;
+    },
+  };
+  const app = await mount(source, { revMs: 5 });
+  rev = 2;
+  await delay(120);
+  assert.equal(most, 1, '동시에 둘 이상 읽지 않는다');
+  assert.ok(views >= 2 && views <= 4, `읽은 수 ${views}`);
+  app.unmount();
 });

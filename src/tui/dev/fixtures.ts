@@ -1,14 +1,14 @@
 // 화면을 시험하는 view 네 벌. 글은 모두 지어낸 것이다(사용자의 보드 내용이 아니다).
 // 시간은 now에서 거꾸로 센다: 언제 띄워도 "12m", "2h"처럼 같은 모양으로 보인다.
-import type { DoingEpic, DoingTask, LeftOpen, Place, Proposal, TrailItem, View } from '../view.ts';
+import type { DoingEpic, DoingTask, LeftOpenTask, ProposalInfo, TrailItem, TrailPlace, View } from '../view.ts';
 
 export const FIXTURES = ['typical', 'empty', 'many', 'nasty'] as const;
 export type FixtureName = (typeof FIXTURES)[number];
 
 const T = (task_id: string, title: string, state: DoingTask['state'], extra: Partial<DoingTask> = {}): DoingTask =>
   ({ task_id, title, state, next_step: null, next_why: null, resume_when: null, ...extra });
-const task = (project: string, t: string, epic = ''): Place => ({ kind: 'task', project, epic, task: t });
-const offBoard = (label: string): Place => ({ kind: 'off_board', project: null, epic: null, task: null, label });
+const task = (project: string, t: string, epic = ''): TrailPlace => ({ kind: 'task', project, epic, epic_id: null, task: t, task_id: null, label: null });
+const offBoard = (label: string): TrailPlace => ({ kind: 'off_board', project: null, epic: null, epic_id: null, task: null, task_id: null, label });
 const ret = (dir: string, session: string) => ({ host: 'mac', here: true, session_id: session, command: `cd '/Users/someone/work/${dir}' && claude --resume ${session}` });
 
 function base(now: Date): View {
@@ -95,14 +95,14 @@ function many(now: Date): View {
       progress: { done: split ? tasks.filter((t) => t.state === 'done').length : null, total: 5 }, unassigned: i === 1 ? 2 : 0, tasks };
   });
   const opens = v.doing.flatMap((e) => e.tasks.filter((t) => t.state === 'open').map((t) => ({ t, e }))).slice(0, 5);
-  v.left_open = opens.map(({ t, e }, k): LeftOpen => ({
+  v.left_open = opens.map(({ t, e }, k): LeftOpenTask => ({
     task_id: t.task_id, project: e.project, epic: e.title, epic_id: e.epic_id, title: t.title, left_at: m(15 + k * 47),
     next_step: '다음에 가장 먼저 할 행동을 한 줄로 적은 문장', next_why: k === 0 ? '이 이유가 있어야 다시 왔을 때 판단할 수 있음' : null,
     return: ret(e.project, `sess-${k}`),
   }));
   const texts = ['사진 정리 스크립트', '오류 응답 형식 맞추기', '사내 위키 검색 손보기', '주간 회고 틀', '노트북 정리 스크립트', '새로 온 사람 안내 문서'];
-  const sources: Proposal['source'][] = ['off_board', 'unassigned', 'found', 'dump', 'user', 'off_board'];
-  v.proposals = texts.map((text, k): Proposal => ({ id: `r${k + 1}`, text, kind: k % 2 ? 'task' : 'epic', source: sources[k]!,
+  const sources: ProposalInfo['source'][] = ['off_board', 'unassigned', 'found', 'dump', 'user', 'off_board'];
+  v.proposals = texts.map((text, k): ProposalInfo => ({ id: `r${k + 1}`, text, kind: k % 2 ? 'task' : 'epic', source: sources[k]!,
     epic: k % 2 ? 'wiki 손보기 2' : null, project: k % 2 ? 'wiki' : null, created_at: m(20 + k * 33) }));
   v.trail = Array.from({ length: 20 }, (_, k): TrailItem => ({
     id: `s${k}`, at: m(5 + k * 37), kind: k % 5 === 2 ? 'return' : 'switch',

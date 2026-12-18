@@ -231,7 +231,7 @@ test('--once: run이 tty가 아닌 stdout에 한 장을 쓰고 끝낸다. NO_COL
   assert.doesNotMatch(b.buf, /\u001b\[(3[0-7]|38)[;m]/, 'NO_COLOR는 --theme보다 앞선다');
   const c = await outOf({ once: true, no_color: true, theme: 'light' });
   assert.doesNotMatch(c.buf, /\u001b\[(3[0-7]|38)[;m]/);
-  assert.equal(a.buf, renderOnce(src, makeTheme('dark'), 90, 20, NOW) + '\n');
+  assert.equal(a.buf, await renderOnce(src, makeTheme('dark'), 90, 20, NOW) + '\n');
 });
 
 test('모르는 theme 이름은 오류로 알리고 끝낸다', async () => {
