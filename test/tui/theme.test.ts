@@ -1,7 +1,8 @@
 // theme: 고르는 순서, 모르는 이름, NO_COLOR, auto(OSC 11), 내장 palette의 대비 조건.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOsc11 } from '../../src/tui/osc11.ts';
+import { EventEmitter } from 'node:events';
+import { DA1_QUERY, OSC11_QUERY, parseOsc11, queryBackground, type TtyIn, type TtyOut } from '../../src/tui/osc11.ts';
 import { chooseTheme, contrast, hexRgb, makeTheme, PALETTES, resolveAuto, ThemeError, type Role } from '../../src/tui/theme.ts';
 
 test('고르는 순서: --theme > KOGUMA_THEME > 설정 > auto', () => {
@@ -85,4 +86,43 @@ test('dark와 light는 모든 역할에 fg를 주고, terminal은 색 값을 쓰
   assert.deepEqual(plain.style('bad'), {});
   assert.deepEqual(plain.style('faint'), { dimColor: true });
   assert.equal(plain.inverse('warn').inverse, true);
+});
+
+/** 질의를 받으면 answer가 정한 대로 답하는 가짜 terminal */
+function fakeTty(answer: (send: (s: string, ms: number) => void) => void) {
+  const ee = new EventEmitter();
+  const st = { raw: [] as boolean[], asked: '', paused: false };
+  const stdin: TtyIn = {
+    isTTY: true, isRaw: false,
+    setRawMode(m) { st.raw.push(m); this.isRaw = m; },
+    pause() { st.paused = true; },
+    on(e, f) { ee.on(e, f); }, off(e, f) { ee.off(e, f); },
+  };
+  const send = (s: string, ms: number) => { setTimeout(() => ee.emit('data', Buffer.from(s, 'latin1')), ms); };
+  const stdout: TtyOut = { isTTY: true, write(s) { st.asked += s; answer(send); } };
+  return { stdin, stdout, st, listeners: () => ee.listenerCount('data') };
+}
+const DA1 = '\u001b[?62;22c';
+
+test('auto의 배경 질의: OSC 11 뒤에 DA1을 묻고, DA1의 답이 오면 끝난다', async () => {
+  // 둘 다 답한다(늦어도 timeout 전이면 그대로 기다린다)
+  const a = fakeTty((send) => { send('\u001b]11;rgb:ffff/ffff/ffff\u001b\\', 300); send(DA1, 310); });
+  assert.deepEqual(await queryBackground(a.stdin, a.stdout), [255, 255, 255]);
+  assert.equal(a.st.asked, OSC11_QUERY + DA1_QUERY);
+  assert.deepEqual(a.st.raw, [true, false], 'raw mode를 켰다가 되돌린다');
+  assert.equal(a.listeners(), 0, '읽기를 멈춘다');
+  // OSC 11을 모르는 terminal: DA1만 온다. timeout까지 기다리지 않는다
+  const b = fakeTty((send) => send(DA1, 5));
+  const t0 = Date.now();
+  assert.equal(await queryBackground(b.stdin, b.stdout, 2000), null);
+  assert.ok(Date.now() - t0 < 500);
+  // 답이 여러 조각으로 온다
+  const c = fakeTty((send) => { send('\u001b]11;rgb:06', 5); send('06/0a0a/0707\u0007\u001b[?6', 10); send('2c', 15); });
+  assert.deepEqual(await queryBackground(c.stdin, c.stdout), [6, 10, 7]);
+  // 아무 답이 없다: timeout 뒤 null
+  const d = fakeTty(() => {});
+  const t1 = Date.now();
+  assert.equal(await queryBackground(d.stdin, d.stdout, 60), null);
+  assert.ok(Date.now() - t1 >= 55);
+  assert.equal(d.listeners(), 0);
 });
