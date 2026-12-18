@@ -26,21 +26,24 @@ MVP가 돌려야 하는 여정 다섯(제안서 "User journey"의 번호): 처�
 
 ```
 koguma/
-  package.json            CLI package. type: module. 의존성 없음(Node 내장 node:sqlite)   [coordinator]
-  bin/koguma.js           진입점                                                       [coordinator]
-  src/cli.js              인자 해석, op 호출, 출력                                       [coordinator]
-  src/client.js           저장소 층. call(op, args)                                    [coordinator]
-  src/db.js schema.sql    로컬 저장소 열기, schema                                      [coordinator]
-  src/board.js            여러 op가 함께 쓰는 규칙(N, 에픽과 task 만들기, 도착 처리)       [coordinator]
-  src/ops/session.js      hook.prompt, hook.stop, session.bind, switch.reason,
+  package.json            CLI package. type: module. 의존성은 보드 화면용 ink, react뿐   [coordinator]
+  tsconfig.json           tsc가 bin, src, test를 dist/로 내보낸다(strict)               [coordinator]
+  bin/koguma.ts           진입점(build하면 dist/bin/koguma.js)                          [coordinator]
+  src/cli.ts              인자 해석, op 호출, 출력                                       [coordinator]
+  src/client.ts           저장소 층. call(op, args)                                    [coordinator]
+  src/db.ts schema.sql    로컬 저장소 열기, schema                                      [coordinator]
+  src/board.ts            여러 op가 함께 쓰는 규칙(N, 에픽과 task 만들기, 도착 처리)       [coordinator]
+  src/types.ts            표의 행, op 정의, 판정 객체, 화면용 JSON(View)의 type           [coordinator]
+  src/narrow.ts           node:sqlite 행과 바깥 값(JSON, CLI 인자)을 type으로 좁히는 함수  [coordinator]
+  src/ops/session.ts      hook.prompt, hook.stop, session.bind, switch.reason,
                           task.done/next/park, propose, proposal.adopt-own, epic.done  [A1]
-  src/ops/read.js         view, show, trail, count, where, watch                       [A1]
-  src/ops/edit.js         project, epic, task, proposal, dump의 편집용 op, settings     [A2]
-  src/ops/sort.js         sort.queue                                                   [A2]
-  src/ops/seed.js         seed.candidates                                              [A2]
-  src/ops/transfer.js     export, import                                               [A2]
-  src/hook/               hook 진입(main.js), agent용 문맥(render.js), 요약기(summarize.js), log     [C]
-  src/ops/claude.js       session.continue, task.autonext, summary.targets, local.hook, local.cleared [C]
+  src/ops/read.ts         view, show, trail, count, where, watch                       [A1]
+  src/ops/edit.ts         project, epic, task, proposal, dump의 편집용 op, settings     [A2]
+  src/ops/sort.ts         sort.queue                                                   [A2]
+  src/ops/seed.ts         seed.candidates                                              [A2]
+  src/ops/transfer.ts     export, import                                               [A2]
+  src/hook/               hook 진입(main.ts), agent용 문맥(render.ts), 요약기(summarize.ts), log     [C]
+  src/ops/claude.ts       session.continue, task.autonext, summary.targets, local.hook, local.cleared [C]
   plugin/                 Claude Code plugin 한 벌: hooks/hooks.json, rules/session.md(작업 세션용 규칙,
                           SessionStart hook이 싣는다), skills/sort(/koguma:sort, 정리 대화와 처음 채우기)   [C]
   scripts/install.sh      CLI link, plugin 등록(user scope). uninstall.sh                               [C]
@@ -54,7 +57,7 @@ koguma/
 - em-dash를 쓰지 않는다. 기술 용어는 영어 원문으로 쓴다. 사용자에게 보이는 문장은 한국어 격식체다.
 - 예전 프로젝트(Memoboard, slact)나 QUA를 참고하거나 연동하지 않는다.
 
-실행 환경: Node 25(`node:sqlite`의 `DatabaseSync`), macOS. CLI는 npm 의존성을 두지 않는다. hook이 입력마다 도므로 `koguma hook prompt`는 시작부터 끝까지 100ms 안쪽이 목표다(NFR-13).
+실행 환경: Node 25(`node:sqlite`의 `DatabaseSync`), macOS. source는 TypeScript이고 `npm run build`(tsc)가 `dist/`로 내보내며, 실행과 테스트는 dist의 JS로 한다. hook과 보드 화면이 아닌 명령은 npm package를 읽지 않는다(ink, react는 `koguma board`만 dynamic import로 읽는다). hook이 입력마다 도므로 `koguma hook prompt`는 시작부터 끝까지 100ms 안쪽이 목표다(NFR-13).
 
 ## 3. 저장
 
@@ -343,7 +346,7 @@ task의 선택지에는 항상 완료와 버림이, 제안의 선택지에는 �
 
 ## 9. 테스트
 
-- `npm test`(`node --test "test/*.test.js"`). 각 테스트는 `test/helper.js`의 `fresh()`로 빈 저장소를 만들고 `call`로 op를 부른다. 시각은 `at("2026-12-16T09:00:00Z")`나 `later(분)`으로 옮긴다. 예시는 `test/base.test.js`.
+- `npm test`(`npm run build` 뒤 `node --test "dist/test/*.test.js"`). type 검사는 `npm run typecheck`. 각 테스트는 `test/helper.ts`의 `fresh()`로 빈 저장소를 만들고 `call`로 op를 부른다. 시각은 `at("2026-12-16T09:00:00Z")`나 `later(분)`으로 옮긴다. 예시는 `test/base.test.ts`.
 - 주인마다 자기 op의 테스트를 쓴다. 상태 전이 표의 칸, 판정 순서의 가지, 글자 수 제한, 권한(세션용 adopt)을 포함한다.
 - 실제 Claude Code 세션으로 여정을 돌리는 것은 통합 단계에서 한다.
 
