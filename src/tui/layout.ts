@@ -157,7 +157,8 @@ const INDENT = '        ';   // 시간 열 뒤 본문이 시작하는 자리(8�
 function itemHead(time: string, title: string, titleRole: Role, tail: Span[], selected: boolean, focused: boolean): Row {
   return {
     left: [
-      sp(' ', 'text'), sp(selected ? '▶' : ' ', 'strong'), sp(padStartCells(time, 4), 'faint'), sp('  ', 'text'),
+      // ▶는 맨 앞 칸(반전된 이름표가 시작하는 칸)에 둔다: 시간이 네 칸(방금, 400d)이어도 ▶와 붙지 않게
+      sp(selected ? '▶' : ' ', 'strong'), sp(' ', 'text'), sp(padStartCells(time, 4), 'faint'), sp('  ', 'text'),
       sp(title, titleRole), ...tail,
     ],
     ...(selected && focused ? { sel: true } : {}),

@@ -76,10 +76,14 @@ test('B안의 배치: 머리 두 줄, 이름표, 상태 라벨, 진척, 꼬리',
   assert.match(ls[0]!, /^ KOGUMA {3,} 정리할 것 3 {3,}하다 만 2 · 제안 1 · 오래 둔 0 · 덤프 3 +● LIVE {2}\d\d:\d\d/);
   assert.match(ls[1]!, /^ 지금 {2}ledger \/ 정산 대사 쿼리 고치기 {2}12m째/);
   assert.match(out, / LEFT OPEN {2}하다 만 task ┄+ 02 {2}│ {2}TRAIL {2}최근 전환 ┄+ 06/);
-  assert.match(out, / ▶ 12m {2}용어집 초안 {2}wiki/);
+  assert.match(out, /^▶ {2}12m {2}용어집 초안 {2}wiki/m);
   assert.match(out, / {8}다음 {2}자주 헷갈리는/);
   assert.match(out, / {8}↩ {5}cd '\/Users\/someone\/work\/wiki' && claude --resume/);
   assert.match(out, / {4}2h {2}물 주기 알림 설정 {2}garden/);
+  // 네 칸인 시간도 ▶와 붙지 않는다
+  const fresh = fixture('typical', NOW);
+  fresh.left_open[0]!.left_at = NOW.toISOString();
+  assert.match(strip(draw(fresh, 120, 40, THEMES[0]!)), /^▶ 방금 {2}용어집 초안/m);
   assert.match(out, / PROPOSALS {2}제안 ┄+ 01/);
   assert.match(out, / ledger {2}월말 정산 자동화 +■■□□□□□□ 1\/4/);
   assert.match(out, / wiki {2}팀 위키 다시 쓰기 +task 1 · 쪼개는 중/);
