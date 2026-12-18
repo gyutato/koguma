@@ -17,7 +17,7 @@
     "skipLibCheck": false,
     "types": ["node"],
     "rootDir": ".",
-    "outDir": "dist",
+    "outDir": "build",
     "sourceMap": false,
     "declaration": false,
     "forceConsistentCasingInFileNames": true

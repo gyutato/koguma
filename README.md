@@ -6,7 +6,7 @@ Claude Code 세션에 붙어 평소에는 말없이 기록하고, 넘어온 이�
 
 ## 설치
 
-필요한 것: macOS, Node 24 이상, Claude Code.
+필요한 것: macOS, Node 24 이상(함께 설치되는 npm 포함), Claude Code. 설치할 때 npm package(ink, react, string-width와 build용 typescript)를 받으므로 network가 필요합니다(npm cache에 있으면 없어도 됩니다).
 
 ```sh
 scripts/install.sh --dry-run      # 무엇을 할지 보여 주기만 합니다
@@ -15,14 +15,22 @@ scripts/install.sh                # 설치
 
 설치는 다음을 합니다.
 
-1. `~/.local/bin/koguma`를 이 저장소의 `bin/koguma.js`로 link합니다. `~/.local/bin`이 PATH에 없으면 알려 줍니다.
-2. `koguma init`으로 저장소를 만듭니다.
-3. `plugin/` 폴더를 local marketplace로 더하고 plugin `koguma@koguma`를 user scope로 설치합니다(`claude plugin marketplace add`, `claude plugin install`). hook과 작업 세션 규칙, `/koguma:sort`가 함께 들어갑니다.
-4. 예전 설치가 남긴 앱이 있으면 치웁니다. `~/Applications/koguma.app`에서 도는 process를 끝내고, `~/Applications/koguma.app`과 그 profile 폴더 `~/Library/Application Support/koguma-app`, 로그인 항목 `koguma`를 지웁니다. 있을 때만 하고, 치운 것을 한 줄씩 알려 줍니다.
+1. `npm ci`로 package를 받고, 새 설치본을 이 저장소 맨 위의 새 폴더(`.dist-<시각>-<pid>`)에 build합니다. 설치본은 실행에 필요한 package를 자기 안에 따로 받아 두므로, 저장소의 `node_modules`를 다시 깔아도 설치본은 그대로입니다.
+2. 새 설치본을 임시 저장소로 시험(`koguma count`, `koguma board --once`)한 뒤 `dist`(symlink)를 새 폴더로 한 번에 바꿔 끼웁니다. 바로 앞의 설치본은 남기고 그보다 오래된 것은 지웁니다. 여기까지에서 실패하면(build 오류, network 없음 등) 있던 설치본과 link는 그대로입니다.
+3. `~/.local/bin/koguma`를 이 저장소의 `dist/bin/koguma.js`로 link합니다. `~/.local/bin`이 PATH에 없으면 알려 줍니다.
+4. `koguma init`으로 저장소를 만듭니다.
+5. `plugin/` 폴더를 local marketplace로 더하고 plugin `koguma@koguma`를 user scope로 설치합니다(`claude plugin marketplace add`, `claude plugin install`). hook과 작업 세션 규칙, `/koguma:sort`가 함께 들어갑니다.
+6. 예전 설치가 남긴 앱이 있으면 치웁니다. `~/Applications/koguma.app`에서 도는 process를 끝내고, `~/Applications/koguma.app`과 그 profile 폴더 `~/Library/Application Support/koguma-app`, 로그인 항목 `koguma`를 지웁니다. 있을 때만 하고, 치운 것을 한 줄씩 알려 줍니다.
 
 설치한 뒤에는 열려 있던 Claude Code 세션을 다시 열어야 hook이 붙습니다. 보드는 `koguma board`로 봅니다. default permission mode를 쓴다면 `Bash(koguma *)`를 허용해 두면 기록할 때마다 확인을 묻지 않습니다.
 
-plugin은 설치할 때 복사본이 만들어집니다. `plugin/` 아래를 고쳤으면 `scripts/install.sh`를 다시 돌리거나 `claude plugin update koguma@koguma`를 부릅니다.
+plugin은 설치할 때 복사본이 만들어집니다. `plugin/` 아래를 고쳤으면 `scripts/install.sh`를 다시 돌리거나 `claude plugin update koguma@koguma`를 부릅니다. 코드를 고친 것도 `scripts/install.sh`를 다시 돌려야 설치본에 들어갑니다.
+
+바로 앞의 설치본으로 되돌리려면 저장소 맨 위에서 `dist`가 그 폴더를 가리키게 바꿉니다(이름은 `ls -a`로 봅니다).
+
+```sh
+ln -s .dist-<앞의 것> .dist-swap && node -e 'require("node:fs").renameSync(".dist-swap", "dist")'
+```
 
 ## 제거
 
@@ -31,7 +39,7 @@ scripts/uninstall.sh --dry-run
 scripts/uninstall.sh
 ```
 
-plugin과 marketplace, `~/.local/bin/koguma` link(이 저장소를 가리킬 때만)를 지우고, 예전 설치가 남긴 앱이 있으면 설치 때처럼 치웁니다. 데이터는 지우지 않고 위치만 알려 줍니다.
+plugin과 marketplace, `~/.local/bin/koguma` link(이 저장소의 `dist/bin/koguma.js`나 예전 설치의 `bin/koguma.js`를 가리킬 때만)를 지우고, 예전 설치가 남긴 앱이 있으면 설치 때처럼 치웁니다. 데이터는 지우지 않고 위치만 알려 줍니다. 저장소 안의 `dist`, `.dist-*`, `node_modules`도 그대로 둡니다.
 
 ## 데이터 위치
 
@@ -98,24 +106,38 @@ plugin의 hook이 세션 시작 때 작업 세션 규칙(`plugin/rules/session.m
 | `trail_keep` | 50 | 전환 기록을 몇 건까지 둘지. |
 | `keep_days` | 30 | `local.db`의 hook 세션 상태를 며칠 둘지. |
 | `summary_model` | haiku | 다음 행동 요약에 쓰는 model. `koguma settings set summary_model <이름>`으로 바꿉니다. |
+| `theme` | (없음, auto) | `koguma board`의 theme: `dark`, `light`, `terminal`, `auto`. 처음 정할 때 생깁니다. |
 
 `nudge_at`, `split_nudge_at`, `debounce_min`, `lock_at`은 자리만 있고 아직 쓰지 않습니다.
 
+`koguma board`의 theme은 `--theme <dark|light|terminal|auto>` > 환경 변수 `KOGUMA_THEME` > 설정 `theme` > `auto` 순으로 정합니다. `auto`는 terminal에 배경색을 물어 `dark`와 `light` 중 하나를 고르고, 답이 없으면 `dark`입니다. `terminal`은 색 값 없이 terminal의 색을 씁니다. `NO_COLOR`(값이 비어 있지 않을 때)나 `--no-color`가 있으면 이 순서와 상관없이 색을 뺍니다.
+
 ## 개발
 
+source는 TypeScript이고, 실행하는 것은 tsc가 내보낸 JS입니다.
+
 ```sh
-npm test                                              # node:test. KOGUMA_HOME은 테스트마다 임시 폴더입니다
+npm ci                                                # package 받기(처음 한 번, package-lock.json이 바뀌었을 때)
+npm test                                              # build/에 build한 뒤 node:test. KOGUMA_HOME은 테스트마다 임시 폴더입니다
+npm run build                                         # build/에 build만
+npm run typecheck                                     # type 검사만
+KOGUMA_HOME=$(mktemp -d) node build/bin/koguma.js show   # 고친 코드를 임시 저장소로 돌려 보기
 claude plugin validate plugin                         # plugin 형식 검사
-KOGUMA_HOME=/tmp/kg claude --plugin-dir plugin        # 설치하지 않고 plugin을 붙여 세션 띄우기
+KOGUMA_HOME=/tmp/kg claude --plugin-dir plugin        # plugin을 붙여 세션 띄우기
 ```
 
-`--plugin-dir`로 띄우면 hook이 `koguma`를 PATH, `~/.local/bin/koguma`, 이 저장소의 `bin/koguma.js` 순으로 찾으므로 설치 없이 돌아갑니다. 실험할 때는 `KOGUMA_HOME`을 임시 폴더로 두어 실제 저장소를 건드리지 않습니다.
+개발과 테스트의 build는 `build/`에만 씁니다. 설치본 `dist`는 `scripts/install.sh`만 바꾸므로, 설치본이 있는 저장소에서 테스트를 돌려도 hook이 쓰는 koguma는 바뀌지 않습니다.
+
+`--plugin-dir`로 띄우면 hook이 `koguma`를 PATH, `~/.local/bin/koguma`, 이 저장소의 `dist/bin/koguma.js`(install.sh가 만든 설치본) 순으로 찾습니다. 실험할 때는 `KOGUMA_HOME`을 임시 폴더로 두어 실제 저장소를 건드리지 않습니다.
 
 | 경로 | 내용 |
 |---|---|
-| `bin/`, `src/` | CLI와 op. 의존성 없이 `node:sqlite`를 씁니다. |
-| `src/hook/` | hook 진입(`main.js`), 판정을 문맥으로 바꾸는 `render.js`, 다음 행동 요약(`summarize.js`). |
-| `src/tui/` | `koguma board`의 terminal 화면. |
+| `bin/`, `src/` | CLI와 op(TypeScript). hook과 CLI는 npm package 없이 `node:sqlite`만 씁니다. |
+| `src/hook/` | hook 진입(`main.ts`), 판정을 문맥으로 바꾸는 `render.ts`, 다음 행동 요약(`summarize.ts`). |
+| `src/tui/` | `koguma board`의 terminal 화면(ink, React). |
+| `test/` | node:test. 보드 화면은 `test/tui/`. |
 | `plugin/` | Claude Code plugin(`.claude-plugin/`, `hooks/`, `rules/session.md`, `skills/sort/`). |
-| `scripts/` | 설치와 제거. `old-app.sh`는 둘이 함께 쓰는 예전 앱 치우기입니다. |
+| `scripts/` | build(`build.sh`), 설치와 제거. `old-app.sh`는 둘이 함께 쓰는 예전 앱 치우기입니다. |
+| `build/` | `npm run build`와 `npm test`의 출력. git에 넣지 않습니다. |
+| `dist`, `.dist-*` | 설치본. `dist`는 `install.sh`가 만든 `.dist-*` 중 하나를 가리키는 symlink입니다. git에 넣지 않습니다. |
 | `docs/contract.md` | 모듈 사이의 계약. |

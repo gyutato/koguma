@@ -9,6 +9,17 @@ old_app_pids() {
   ps -axo pid=,comm= | awk -v p="$OLD_APP/${1:-}" '{ id = $1; sub(/^ *[0-9]+ /, ""); if (index($0, p) == 1) print id }'
 }
 
+# 폴더를 지우고 알린다. 지우지 못하면 알리기만 하고 다음 단계로 넘어간다.
+remove_dir() {
+  if [ "$DRY" = 1 ]; then
+    run rm -rf "$1"
+  elif rm -rf "$1"; then
+    echo "  지웠습니다: $1"
+  else
+    echo "  지우지 못했습니다: $1. 직접 지우십시오."
+  fi
+}
+
 remove_old_app() {
   local found=0 pids n
   pids="$(old_app_pids Contents/MacOS/ | tr '\n' ' ')"
@@ -36,13 +47,11 @@ remove_old_app() {
         -e 'return n' -e 'end tell' 2>/dev/null || echo 0)"
       [ "$n" = 0 ] || echo "  지웠습니다: 로그인 항목 koguma"
     fi
-    run rm -rf "$OLD_APP"
-    [ "$DRY" = 1 ] || echo "  지웠습니다: $OLD_APP"
+    remove_dir "$OLD_APP"
   fi
   if [ -d "$OLD_APP_PROFILE" ]; then
     found=1
-    run rm -rf "$OLD_APP_PROFILE"
-    [ "$DRY" = 1 ] || echo "  지웠습니다: $OLD_APP_PROFILE"
+    remove_dir "$OLD_APP_PROFILE"
   fi
   [ "$found" = 1 ] || echo "  없음"
 }

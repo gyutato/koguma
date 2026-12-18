@@ -1,4 +1,8 @@
 node_modules/
-dist/
+# 개발과 테스트의 build 출력(npm run build)
+/build/
+# 설치본: dist는 install.sh가 만든 .dist-* 중 하나를 가리키는 symlink다
+/dist
+/.dist-*
 *.log
 .DS_Store

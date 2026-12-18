@@ -27,8 +27,8 @@ MVP가 돌려야 하는 여정 다섯(제안서 "User journey"의 번호): 처�
 ```
 koguma/
   package.json            CLI package. type: module. 의존성은 보드 화면용 ink(8.0.0 고정), react, string-width뿐 [coordinator]
-  tsconfig.json           tsc가 bin, src, test를 dist/로 내보낸다(strict)               [coordinator]
-  bin/koguma.ts           진입점(build하면 dist/bin/koguma.js)                          [coordinator]
+  tsconfig.json           tsc가 bin, src, test를 build/로 내보낸다(strict)              [coordinator]
+  bin/koguma.ts           진입점(build하면 build/bin/koguma.js, 설치본은 dist/bin/koguma.js) [coordinator]
   src/cli.ts              인자 해석, op 호출, 출력                                       [coordinator]
   src/client.ts           저장소 층. call(op, args)                                    [coordinator]
   src/db.ts schema.sql    로컬 저장소 열기, schema                                      [coordinator]
@@ -46,7 +46,8 @@ koguma/
   src/ops/claude.ts       session.continue, task.autonext, summary.targets, local.hook, local.cleared [C]
   plugin/                 Claude Code plugin 한 벌: hooks/hooks.json, rules/session.md(작업 세션용 규칙,
                           SessionStart hook이 싣는다), skills/sort(/koguma:sort, 정리 대화와 처음 채우기)   [C]
-  scripts/install.sh      CLI link, plugin 등록(user scope). uninstall.sh                               [C]
+  scripts/install.sh      build, 설치본(dist) 바꿔 끼우기, CLI link, plugin 등록(user scope). uninstall.sh  [C]
+  scripts/build.sh        tsc로 build해 주어진 폴더(build/, 설치본)에 내보낸다                          [C]
   src/tui/                보드 화면(`koguma board`, ink). 6.1절                         [B]
     main.ts env.ts run.tsx  진입. main.ts는 JSX 없이 env.ts(NODE_ENV, FORCE_COLOR)를 먼저 읽고 run.tsx를 내보낸다
     view.ts source.ts     화면이 읽는 type(src/types.ts의 re-export)과 자료의 경계 Source
@@ -64,7 +65,7 @@ koguma/
 - em-dash를 쓰지 않는다. 기술 용어는 영어 원문으로 쓴다. 사용자에게 보이는 문장은 한국어 격식체다.
 - 예전 프로젝트(Memoboard, slact)나 QUA를 참고하거나 연동하지 않는다.
 
-실행 환경: Node 25(`node:sqlite`의 `DatabaseSync`), macOS. source는 TypeScript이고 `npm run build`(tsc)가 `dist/`로 내보내며, 실행과 테스트는 dist의 JS로 한다. hook과 보드 화면이 아닌 명령은 npm package를 읽지 않는다(ink, react, string-width는 `koguma board`만 dynamic import로 읽는다). hook이 입력마다 도므로 `koguma hook prompt`는 시작부터 끝까지 100ms 안쪽이 목표다(NFR-13).
+실행 환경: Node 25(`node:sqlite`의 `DatabaseSync`), macOS. source는 TypeScript이고 실행과 테스트는 tsc가 내보낸 JS로 한다. 개발과 테스트는 `npm run build`가 `build/`로 내보낸다. 설치본은 `scripts/install.sh`가 repo 맨 위의 새 폴더 `.dist-*`에 build하고(실행에 필요한 package를 그 안에 따로 받는다) symlink `dist`를 그쪽으로 바꿔 끼운 것이며, `~/.local/bin/koguma`가 `dist/bin/koguma.js`를 가리킨다. `dist`는 install.sh만 바꾼다. 출력 폴더는 어느 것이든 repo 맨 위에 둔다(`src/hook/render.ts`가 `plugin/rules/session.md`를 상대 경로로 찾는다). hook과 보드 화면이 아닌 명령은 npm package를 읽지 않는다(ink, react, string-width는 `koguma board`만 dynamic import로 읽는다). hook이 입력마다 도므로 `koguma hook prompt`는 시작부터 끝까지 100ms 안쪽이 목표다(NFR-13).
 
 ## 3. 저장
 
@@ -428,7 +429,7 @@ task의 선택지에는 항상 완료와 버림이, 제안의 선택지에는 �
 
 ## 9. 테스트
 
-- `npm test`(`npm run build` 뒤 `node --test "dist/test/**/*.test.js"`). type 검사는 `npm run typecheck`. 각 테스트는 `test/helper.ts`의 `fresh()`로 빈 저장소를 만들고 `call`로 op를 부른다. 시각은 `at("2026-12-16T09:00:00Z")`나 `later(분)`으로 옮긴다. 예시는 `test/base.test.ts`.
+- `npm test`(`npm run build` 뒤 `node --test "build/test/**/*.test.js"`). type 검사는 `npm run typecheck`. 각 테스트는 `test/helper.ts`의 `fresh()`로 빈 저장소를 만들고 `call`로 op를 부른다. 시각은 `at("2026-12-16T09:00:00Z")`나 `later(분)`으로 옮긴다. 예시는 `test/base.test.ts`.
 - 주인마다 자기 op의 테스트를 쓴다. 상태 전이 표의 칸, 판정 순서의 가지, 글자 수 제한, 권한(세션용 adopt)을 포함한다.
 - 실제 Claude Code 세션으로 여정을 돌리는 것은 통합 단계에서 한다.
 
@@ -438,7 +439,7 @@ task의 선택지에는 항상 완료와 버림이, 제안의 선택지에는 �
 
 ### 10.1 묶음
 
-`plugin/` 폴더 하나가 Claude Code plugin이다: `hooks/hooks.json`, 작업 세션용 규칙, 정리 대화를 여는 command 또는 skill. hook의 command는 `koguma hook <이름>`을 부른다(`koguma`가 `PATH`에 없을 때를 위해 plugin 안의 얇은 wrapper가 `~/.local/bin/koguma`와 repo의 `bin/koguma.js`를 찾는다). 모든 hook에 `"timeout": 3`을 적는다. 개발과 검사는 `claude --plugin-dir <repo>/plugin`으로 하고, 사용자 설정(`~/.claude` 아래)에 등록하는 것은 설치 단계에서만 한다.
+`plugin/` 폴더 하나가 Claude Code plugin이다: `hooks/hooks.json`, 작업 세션용 규칙, 정리 대화를 여는 command 또는 skill. hook의 command는 `koguma hook <이름>`을 부른다(`koguma`가 `PATH`에 없을 때를 위해 plugin 안의 얇은 wrapper가 `~/.local/bin/koguma`와 repo의 `dist/bin/koguma.js`를 찾는다). 모든 hook에 `"timeout": 3`을 적는다. 개발과 검사는 `claude --plugin-dir <repo>/plugin`으로 하고, 사용자 설정(`~/.claude` 아래)에 등록하는 것은 설치 단계에서만 한다.
 
 ### 10.2 hook마다 하는 일
 

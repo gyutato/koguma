@@ -40,8 +40,9 @@ else
 fi
 
 step "3. CLI link: $LINK"
-# 이 repo를 가리키는 link일 때만 지운다
-if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$REPO/bin/koguma.js" ]; then
+# 이 repo를 가리키는 link일 때만 지운다. dist/bin/koguma.js는 지금의 설치, bin/koguma.js는 TypeScript 전의 설치다
+TARGET="$(readlink "$LINK" 2>/dev/null || true)"
+if [ -L "$LINK" ] && { [ "$TARGET" = "$REPO/dist/bin/koguma.js" ] || [ "$TARGET" = "$REPO/bin/koguma.js" ]; }; then
   run rm "$LINK"
 elif [ -e "$LINK" ] || [ -L "$LINK" ]; then
   echo "  이 repo의 link가 아니어서 두었습니다"

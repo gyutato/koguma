@@ -7,9 +7,9 @@
   "bin": { "koguma": "dist/bin/koguma.js" },
   "engines": { "node": ">=24" },
   "scripts": {
-    "build": "rm -rf dist && tsc -p . && cp src/schema.sql dist/src/schema.sql && chmod +x dist/bin/koguma.js",
+    "build": "scripts/build.sh build",
     "typecheck": "tsc -p . --noEmit",
-    "test": "npm run build && node --test \"dist/test/**/*.test.js\""
+    "test": "npm run build && node --test \"build/test/**/*.test.js\""
   },
   "dependencies": {
     "ink": "8.0.0",
