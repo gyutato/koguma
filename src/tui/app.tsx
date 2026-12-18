@@ -1,0 +1,134 @@
+// 살아 있는 보드 화면: 자료를 주기적으로 읽고, 키를 받고, 크기가 바뀌면 다시 그린다.
+// 그리는 일은 layout(순수)과 Screen(ink)에 맡기고, 여기서는 상태와 시간과 입출력만 다룬다.
+import { spawn } from 'node:child_process';
+import { useEffect, useRef, useState } from 'react';
+import { useApp, useInput, useWindowSize } from 'ink';
+import { layout, type Frame, type Status } from './layout.ts';
+import { initialUi, keysOf, onView, step, type Metrics, type UiState } from './model.ts';
+import { Screen } from './screen.tsx';
+import type { Source } from './source.ts';
+import type { Theme } from './theme.ts';
+import type { View } from './view.ts';
+
+export const REV_MS = 400;
+export const REREAD_MS = 5000;
+export const TICK_MS = 1000;
+export const TOAST_MS = 2000;
+
+/** 돌아갈 명령을 시스템 클립보드에 넣는다(macOS pbcopy). */
+export function pbcopy(text: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const p = spawn('pbcopy', { stdio: ['pipe', 'ignore', 'ignore'] });
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`pbcopy exit ${code}`))));
+    p.stdin.end(text);
+  });
+}
+
+export type AppProps = {
+  source: Source;
+  theme: Theme;
+  /** 주면 window 크기 대신 이 크기로 그린다(테스트, --cols/--rows). */
+  size?: { columns: number; rows: number } | undefined;
+  /** 지금 시각. 테스트에서 고정한다. */
+  clock?: (() => Date) | undefined;
+  /** 돌아갈 명령 복사. 테스트에서는 가짜를 넣는다. */
+  copy?: ((text: string) => Promise<void>) | undefined;
+  /** 주기(ms). 0이면 그 timer를 쓰지 않는다. */
+  revMs?: number | undefined;
+  rereadMs?: number | undefined;
+  tickMs?: number | undefined;
+  toastMs?: number | undefined;
+};
+
+type Live = { view: View | null; status: Status; ui: UiState; toast: string | null };
+
+export function App({ source, theme, size, clock = () => new Date(), copy = pbcopy, revMs = REV_MS, rereadMs = REREAD_MS, tickMs = TICK_MS, toastMs = TOAST_MS }: AppProps) {
+  const winSize = useWindowSize();
+  const cols = size?.columns ?? winSize.columns;
+  const rows = size?.rows ?? winSize.rows;
+  const { exit } = useApp();
+  const lastRev = useRef<number | null>(null);
+  const toastTimer = useRef<NodeJS.Timeout | null>(null);
+
+  // 처음 한 번은 그리기 전에 읽는다
+  const [live, setLive] = useState<Live>(() => {
+    try {
+      const r = source.rev();
+      const v = source.view();
+      lastRev.current = r;
+      return { view: v, status: { ok: true, changedAt: null }, ui: onView(initialUi(), v), toast: null };
+    } catch {
+      return { view: null, status: { ok: false, changedAt: null }, ui: initialUi(), toast: null };
+    }
+  });
+  const [now, setNow] = useState(() => clock());
+  const liveRef = useRef(live);
+  liveRef.current = live;
+
+  /** rev가 바뀌었거나(force면 언제나) 마지막 읽기가 실패했으면 다시 읽는다. 실패하면 마지막 내용을 둔다. */
+  const read = (force: boolean) => {
+    let r: number;
+    try {
+      r = source.rev();
+    } catch {
+      setLive((s) => ({ ...s, status: { ...s.status, ok: false } }));
+      return;
+    }
+    if (!force && r === lastRev.current && liveRef.current.status.ok) return;
+    try {
+      const v = source.view();
+      const changed = lastRev.current !== null && r !== lastRev.current;
+      lastRev.current = r;
+      const at = clock();
+      setNow(at);
+      setLive((s) => ({ ...s, view: v, ui: onView(s.ui, v), status: { ok: true, changedAt: changed ? at.getTime() : s.status.changedAt } }));
+    } catch {
+      setLive((s) => ({ ...s, status: { ...s.status, ok: false } }));
+    }
+  };
+  const readRef = useRef(read);
+  readRef.current = read;
+
+  const toast = (text: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setLive((s) => ({ ...s, toast: text }));
+    toastTimer.current = setTimeout(() => { setLive((s) => ({ ...s, toast: null })); setNow(clock()); }, toastMs);
+  };
+
+  useEffect(() => {
+    const timers: NodeJS.Timeout[] = [];
+    if (revMs) timers.push(setInterval(() => readRef.current(false), revMs));
+    if (rereadMs) timers.push(setInterval(() => readRef.current(true), rereadMs));
+    if (tickMs) timers.push(setInterval(() => setNow(clock()), tickMs));
+    return () => {
+      for (const t of timers) clearInterval(t);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, [source, revMs, rereadMs, tickMs]);
+
+  const frame = (s: Live, ui: UiState = s.ui): Frame => ({ view: s.view, ui, cols, rows, now, status: s.status, toast: s.toast });
+
+  const doCopy = (target: Metrics['copy']) => {
+    if (!target) { toast('돌아갈 명령이 없습니다'); return; }
+    copy(target.command).then(() => toast('돌아갈 명령을 복사했습니다'), () => toast('복사하지 못했습니다'));
+  };
+
+  useInput((input, key) => {
+    const names = keysOf(input, key);
+    if (!names.length) return;
+    const s = liveRef.current;
+    let ui = s.ui;
+    // 한 덩어리로 온 키는 차례로: 키마다 그 상태로 그린 화면의 값을 보고 처리한다
+    for (const k of names) {
+      const r = step(ui, k, layout(frame(s, ui)).metrics);
+      ui = r.ui;
+      if (r.effect === 'quit') { exit(); return; }
+      if (r.effect === 'copy') doCopy(layout(frame(s, ui)).metrics.copy);
+      if (r.effect === 'reread') { readRef.current(true); toast('새로 읽었습니다'); }
+    }
+    setLive((cur) => ({ ...cur, ui }));
+  });
+
+  return <Screen screen={layout(frame(live)).screen} theme={theme} />;
+}
