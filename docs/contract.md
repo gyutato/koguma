@@ -26,7 +26,7 @@ MVP가 돌려야 하는 여정 다섯(제안서 "User journey"의 번호): 처�
 
 ```
 koguma/
-  package.json            CLI package. type: module. 의존성은 보드 화면용 ink, react뿐   [coordinator]
+  package.json            CLI package. type: module. 의존성은 보드 화면용 ink(8.0.0 고정), react, string-width뿐 [coordinator]
   tsconfig.json           tsc가 bin, src, test를 dist/로 내보낸다(strict)               [coordinator]
   bin/koguma.ts           진입점(build하면 dist/bin/koguma.js)                          [coordinator]
   src/cli.ts              인자 해석, op 호출, 출력                                       [coordinator]
@@ -38,7 +38,7 @@ koguma/
   src/ops/session.ts      hook.prompt, hook.stop, session.bind, switch.reason,
                           task.done/next/park, propose, proposal.adopt-own, epic.done  [A1]
   src/ops/read.ts         view, show, trail, count, where, watch                       [A1]
-  src/ops/edit.ts         project, epic, task, proposal, dump의 편집용 op, settings     [A2]
+  src/ops/edit.ts         project, epic, task, proposal, dump의 편집용 op, settings(theme 포함) [A2]
   src/ops/sort.ts         sort.queue                                                   [A2]
   src/ops/seed.ts         seed.candidates                                              [A2]
   src/ops/transfer.ts     export, import                                               [A2]
@@ -47,8 +47,15 @@ koguma/
   plugin/                 Claude Code plugin 한 벌: hooks/hooks.json, rules/session.md(작업 세션용 규칙,
                           SessionStart hook이 싣는다), skills/sort(/koguma:sort, 정리 대화와 처음 채우기)   [C]
   scripts/install.sh      CLI link, plugin 등록(user scope). uninstall.sh                               [C]
-  src/tui/                보드 화면(`koguma board`). 6.1절                              [B]
-  test/                   node:test. 파일 이름은 주인의 모듈 이름을 따른다
+  src/tui/                보드 화면(`koguma board`, ink). 6.1절                         [B]
+    main.ts env.ts run.tsx  진입. main.ts는 JSX 없이 env.ts(NODE_ENV, FORCE_COLOR)를 먼저 읽고 run.tsx를 내보낸다
+    view.ts source.ts     화면이 읽는 type(src/types.ts의 re-export)과 자료의 경계 Source
+    layout.ts model.ts    화면 한 장의 모양과 키 처리(순수 함수)
+    screen.tsx app.tsx    ink로 그리기, 주기 읽기와 입력과 복사
+    theme.ts osc11.ts     theme의 역할과 palette, 고르는 순서, auto의 배경 질의(escape를 직접 쓰는 유일한 곳)
+    text.ts               tidy, 폭, 시간 형식
+    dev/                  fixture 넷과 개발용 진입(fixture나 JSON 파일로 혼자 띄움)
+  test/                   node:test. 파일 이름은 주인의 모듈 이름을 따른다. 보드 화면은 test/tui/
   docs/                   contract.md, proposal/                                       [coordinator]
 ```
 
@@ -57,7 +64,7 @@ koguma/
 - em-dash를 쓰지 않는다. 기술 용어는 영어 원문으로 쓴다. 사용자에게 보이는 문장은 한국어 격식체다.
 - 예전 프로젝트(Memoboard, slact)나 QUA를 참고하거나 연동하지 않는다.
 
-실행 환경: Node 25(`node:sqlite`의 `DatabaseSync`), macOS. source는 TypeScript이고 `npm run build`(tsc)가 `dist/`로 내보내며, 실행과 테스트는 dist의 JS로 한다. hook과 보드 화면이 아닌 명령은 npm package를 읽지 않는다(ink, react는 `koguma board`만 dynamic import로 읽는다). hook이 입력마다 도므로 `koguma hook prompt`는 시작부터 끝까지 100ms 안쪽이 목표다(NFR-13).
+실행 환경: Node 25(`node:sqlite`의 `DatabaseSync`), macOS. source는 TypeScript이고 `npm run build`(tsc)가 `dist/`로 내보내며, 실행과 테스트는 dist의 JS로 한다. hook과 보드 화면이 아닌 명령은 npm package를 읽지 않는다(ink, react, string-width는 `koguma board`만 dynamic import로 읽는다). hook이 입력마다 도므로 `koguma hook prompt`는 시작부터 끝까지 100ms 안쪽이 목표다(NFR-13).
 
 ## 3. 저장
 
@@ -66,7 +73,7 @@ koguma/
 - 원본: `$KOGUMA_HOME/board.db`. `KOGUMA_HOME`의 기본값은 `~/Library/Application Support/koguma`.
 - 이 머신에만 두는 것: `$KOGUMA_HOME/local.db`. 세션의 `cwd`와 `transcript_path`가 여기에만 있다(NFR-20, Q-25). 원본에는 넣지 않는다. export에도 넣지 않는다.
 - 로그: `$KOGUMA_HOME/hook.log`.
-- 테스트는 `KOGUMA_HOME`을 임시 폴더로, 현재 시각을 `KOGUMA_NOW`(ISO 8601)로 바꾼다. 시각은 반드시 `src/db.js`의 `now()`로 얻는다.
+- 테스트는 `KOGUMA_HOME`을 임시 폴더로, 현재 시각을 `KOGUMA_NOW`(ISO 8601)로 바꾼다. 시각은 반드시 `src/db.ts`의 `now()`로 얻는다.
 - 머신 이름: `KOGUMA_HOST`, 없으면 `mac`.
 
 ### 3.2 형식 (Q-11의 답)
@@ -89,19 +96,19 @@ SQLite 파일 하나(WAL). 이유: hook, CLI, 보드 화면이 동시에 읽고 
 
 ## 4. 저장소 층
 
-보드 화면, CLI, hook은 `src/client.js`의 `call(op, args)` 하나만 부른다. `op`는 문자열(`"session.bind"`), `args`와 결과는 JSON으로 옮길 수 있는 객체다. 지금의 구현은 같은 process 안에서 `src/ops/*.js`를 부른다. 나중에 원본을 VM으로 옮기면 `call`이 같은 op와 args를 VM으로 보내게 바꾼다. 그래서:
+보드 화면, CLI, hook은 `src/client.ts`의 `call(op, args)` 하나만 부른다. `op`는 문자열(`"session.bind"`), `args`와 결과는 JSON으로 옮길 수 있는 객체다. 지금의 구현은 같은 process 안에서 `src/ops/*.ts`(build한 `dist/src/ops/*.js`)를 부른다. 나중에 원본을 VM으로 옮기면 `call`이 같은 op와 args를 VM으로 보내게 바꾼다. 그래서:
 
 - op는 args만 보고 일한다. 환경 변수, 현재 폴더, 파일 시스템을 op 안에서 읽지 않는다(예외: `seed.candidates`와 `where`의 로컬 조회, `local.db`. 이것들은 `local: true`로 표시하며 언제나 부른 머신에서 돈다).
-- op 하나가 transaction 하나다. `src/db.js`의 `tx(fn)` 안에서 일하고, 쓰기를 했으면 `tx`가 `rev`를 올린다.
+- op 하나가 transaction 하나다. `src/db.ts`의 `tx(fn)` 안에서 일하고, 쓰기를 했으면 `tx`가 `rev`를 올린다.
 - 오류는 `KogumaError(code, message)`를 던진다. code: `not_found`, `invalid`, `too_long`, `not_bound`, `not_allowed`, `conflict`.
 
-op 등록: `src/ops/*.js`는 `export const ops = { "task.done": { run(ctx, args), write: true, local: false, text: (result) => "..." } }`를 내보낸다. `src/client.js`가 `src/ops/`의 파일을 모두 읽어 등록한다(같은 이름이 둘이면 오류).
+op 등록: `src/ops/*.ts`는 `export const ops = { "task.done": { run(ctx, args), write: true, local: false, text: (result) => "..." } }`를 내보낸다. `src/client.ts`가 `src/ops/`의 파일을 모두 읽어 등록한다(같은 이름이 둘이면 오류).
 
 - `ctx = { db, now, host }`. `db`는 `node:sqlite`의 `DatabaseSync`, `now`는 이 호출의 시각(ISO 문자열)이다. op 안에서 시각이 필요하면 `ctx.now`만 쓴다. `local: true`인 op는 `ctx.local`(이 머신의 `local.db`)도 받는다.
 - `write: true`인 op만 쓰기 transaction으로 돌고 `rev`를 올린다.
-- `args`는 CLI가 해석한 객체다. 위치 인자는 `args._` 배열, `--done-when x`는 `args.done_when = "x"`, 값이 없는 옵션(`--off-board`)은 `true`다. 값은 모두 문자열이므로 op가 검사하고 바꾼다(`src/board.js`의 `parseId`, `clean`).
+- `args`는 CLI가 해석한 객체다. 위치 인자는 `args._` 배열, `--done-when x`는 `args.done_when = "x"`, 값이 없는 옵션(`--off-board`)은 `true`다. 값은 모두 문자열이므로 op가 검사하고 바꾼다(`src/board.ts`의 `parseId`, `clean`).
 - `text`가 있으면 CLI는 `--json`이 없을 때 그 문자열을 출력한다.
-- 함께 쓰는 규칙은 `src/board.js`에 있다: `fmtId`, `parseId`, `clean`(글자 수 제한), `setting`, `getTask` 등 조회, `placeInfo`, `countN`, `createEpic`, `createTask`, `setNext`, `closeEpic`, `epicAllClosed`, `unbindSessionsOfTask`, `isWorking`, `returnInfo`, `sessionsOfTask`, `arrive`, `touchTaskSession`, `verdictObject`. 에픽과 task를 만드는 것, N을 세는 것, 도착 처리는 반드시 이 함수들로 한다. 여기에 더 있어야 할 것이 있으면 coordinator에게 보고한다.
+- 함께 쓰는 규칙은 `src/board.ts`에 있다: `fmtId`, `parseId`, `clean`(글자 수 제한), `setting`, `getTask` 등 조회, `placeInfo`, `countN`, `createEpic`, `createTask`, `setNext`, `closeEpic`, `epicAllClosed`, `unbindSessionsOfTask`, `isWorking`, `returnInfo`, `sessionsOfTask`, `arrive`, `touchTaskSession`, `verdictObject`. 에픽과 task를 만드는 것, N을 세는 것, 도착 처리는 반드시 이 함수들로 한다. 여기에 더 있어야 할 것이 있으면 coordinator에게 보고한다.
 
 ## 5. CLI
 
@@ -223,18 +230,93 @@ op 등록: `src/ops/*.js`는 `export const ops = { "task.done": { run(ctx, args)
 }
 ```
 
-- `n.total = n.open + n.proposals + n.stale_park`. `n.unassigned`는 `n.proposals` 안에 들어 있는 수다. N을 세는 코드는 `src/board.js`의 `countN` 하나뿐이다(NFR-16).
+- `n.total = n.open + n.proposals + n.stale_park`. `n.unassigned`는 `n.proposals` 안에 들어 있는 수다. N을 세는 코드는 `src/board.ts`의 `countN` 하나뿐이다(NFR-16).
 - `koguma board`는 400ms마다 rev를 보고 바뀌었으면 `view`를 다시 읽는다. 5초마다 한 번은 바뀌지 않았어도 읽어 안전망으로 삼는다. 읽지 못하면 마지막으로 읽은 내용을 그대로 두고 "닿지 못함" 표시를 한다(NFR-12). `koguma watch`는 다른 도구가 변화를 따라갈 때 쓰도록 남긴다.
 
 ### 6.1 보드 화면 (`koguma board`, `src/tui/`)
 
-terminal 전체 화면으로 보드를 본다. 읽기 전용이다. 의존성 없이 ANSI와 raw 입력으로 직접 그린다.
+terminal 전체 화면(alternate screen)으로 보드를 본다. 읽기 전용이다. ink(React)로 그리고, ANSI를 직접 조립하지 않는다. escape sequence를 직접 쓰는 곳은 `auto`의 배경 질의(`src/tui/osc11.ts`) 하나다. hook과 다른 CLI 명령은 `src/tui/`와 ink, React를 import하지 않는다(`src/cli.ts`의 `board` 분기에서만 dynamic import).
 
-- `src/tui/render.js`의 `render(view, ui)`는 순수 함수다: 화면용 JSON과 화면 크기를 받아 정확히 cols칸인 글 rows줄을 낸다. 한글은 두 칸으로 센다(`src/tui/text.js`).
-- 패널 셋: 정리할 것(하다 만 task, 오래 내려놓은 task, 제안 순), BOARD(Doing의 에픽과 task, Todo, Backlog, Parked, Dump, Done), TRAIL. 폭이 100칸 이상이면 BOARD가 왼쪽, 나머지가 오른쪽이다. 그보다 좁으면 위아래로 쌓고 BOARD와 TRAIL을 `t`로 바꿔 본다.
-- 머리 두 줄: N과 그 내역, 갱신 상태(LIVE, rev, 바뀐 직후의 "갱신됨", 닿지 못함), 사용자가 마지막으로 입력한 곳.
-- 키: `tab`/`shift+tab` 패널, `↑↓`/`j k` 이동, `PgUp PgDn`/`space`, `g G`, `c` 선택한 하다 만 task의 돌아갈 명령 복사(pbcopy), `t`, `r` 새로 읽기, `q`/`Ctrl+C` 나가기. 정리할 것의 선택은 순서가 아니라 항목을 따라간다. 글 안의 제어문자는 빈칸으로 바꿔 그린다.
-- `--once`는 한 장을 그려 내고 끝낸다(`--cols`, `--rows`, `--no-color`). tty가 아니어도 같다.
+#### 자료
+- 화면은 `src/tui/source.ts`의 `Source { rev(): Promise<number>; view(): Promise<View> }`로만 읽는다. `board` 분기가 넣는 실제 구현은 rev를 `koguma watch`처럼 저장소의 `rev`로, 내용을 저장소 층의 `call('view')`로 읽는다. type은 `src/types.ts`의 `View`(6절)이고 화면은 `src/tui/view.ts`의 re-export로만 가져온다.
+- 띄우기 전에 한 번 읽어 첫 frame부터 내용이 있다. 그 뒤 400ms마다 rev를 보고 바뀌었으면 다시 읽고, 5초마다 한 번은 바뀌지 않았어도 읽는다. 읽기는 한 번에 하나만 돈다(앞의 것이 끝나지 않았으면 그 주기는 건너뛴다). 읽지 못하면 마지막 내용을 그대로 두고 머리 줄에 `✕ 닿지 못함`을 보인다.
+- 화면에 넣는 모든 글은 넣기 전에 한 함수(`tidy`)를 거친다: NFC로 정규화, 제어문자(C0, C1, DEL. 줄바꿈과 tab과 ESC 포함)를 빈칸으로, ZWJ와 variation selector(VS15, VS16)와 피부색 수식자를 제거. terminal마다 폭이 갈리는 글자를 없애 어느 terminal에서도 열이 맞게 하려는 것이다.
+
+#### 배치 (B안)
+상자를 쓰지 않는다. 구역은 이름표 줄과 빈 줄로 나눈다.
+- 머리 두 줄.
+  - 첫 줄: `KOGUMA`, 배지 `정리할 것 N`(N이 0이면 배지 없이 faint `정리할 것 0`), 내역을 faint 글로(`하다 만 2 · 제안 1 · 오래 둔 0 · 덤프 3`. 100칸 미만이면 `하다 만 · 제안`만), 오른쪽 끝에 갱신 상태와 시각. 갱신 상태는 `● LIVE`(깜빡이지 않는다), 바뀐 직후 2초 동안 `↻ 갱신됨`(ok), 읽지 못하면 `✕ 닿지 못함`. rev는 보이지 않는다.
+  - 둘째 줄: `지금  <project> / <task>  <경과>째`(경과가 1분 안이면 `방금`). 보드 밖이면 `지금  보드 밖: <제안의 글>`(글은 `trail[0].to.label`에서), 한 번도 없으면 줄을 비운다.
+- 왼쪽 줄기(위에서 아래로, 한 scroll 영역이 아니라 두 영역이다. 아래 "영역과 focus"):
+  1. `LEFT OPEN  하다 만 task ┄┄ 02`: `view.left_open`. 항목은 `시간  제목  project`. 고른 항목은 펼쳐 `다음`, `왜`, `↩ 돌아갈 명령`(길면 줄을 꺾음. 명령이 없으면 `세션 xxxxxxxx`나 `돌아갈 세션이 없습니다`)을 보이고, 고르지 않은 항목은 `다음` 한 줄까지만(2줄).
+  2. `STALE  오래 내려놓은 task ┄┄ NN`: `view.parked` 가운데 `stale`인 것. 항목 아래 `다음`(없으면 `계기`), 고르면 `계기`도. 0건이면 구역을 그리지 않는다.
+  3. `PROPOSALS  제안 ┄┄ 01`: `view.proposals`. 한 줄씩 `시간  글  에픽 제안|task 제안`. 0건이면 그리지 않는다.
+  4. `DOING  착수한 에픽 ┄┄ 03`과 빈 줄 하나, 그 아래 에픽마다 머리 줄(`project  제목` 왼쪽, 진척 오른쪽: 다 쪼갰으면 `■■□□□□□□ 1/4`, 쪼개는 중이면 `task 1 · 쪼개는 중`), `끝의 조건  …`, task 줄(`라벨  제목`). NOW task만 아래 줄에 `→ 다음 행동`. OPEN task는 `· 정리할 것에 있음`, PARK task는 `· <다시 올 계기>`를 붙이고 다음 행동은 생략. `unassigned`가 있으면 `+ task 미정 제안 N`. 에픽과 그 유일한 task의 제목이 같으면 task 줄에는 제목 대신 라벨만 둔다. 에픽 사이에 빈 줄 하나.
+  5. `TODO  다음에 할 에픽`, `BACKLOG  언젠가 할 에픽`, `PARKED  내려놓은 task`(stale이 아닌 것과 DOING에 이미 보인 것은 빼고), `DUMP  덤프`, `DONE  끝낸 에픽`(8개까지, 넘으면 `외 N개`): 한 줄씩. 0건인 구역은 그리지 않는다.
+- TRAIL: 폭이 100칸 이상이면 세로선 `│` 너머 오른쪽 열(폭은 전체의 1/3, 최소 34칸)에 `TRAIL  최근 전환 ┄┄ NN`. 한 건은 `시간 기호 도착지`(⇄ switch, ↩ return, ▶ start) 한 줄과, 출발지가 바로 앞 건의 도착지와 다르면 `<출발지>에서`(faint) 한 줄, 사유가 있으면 `“사유”` 한 줄(사유를 기다리는 switch면 `사유 대기`. 보드 밖으로 간 전환에는 붙이지 않는다). 100칸 미만이면 TRAIL을 숨기고 `t`로 왼쪽 줄기와 바꿔 본다.
+- 영역의 첫 이름표(`LEFT OPEN`, `DOING`, `TRAIL`)는 scroll해도 맨 위에 남는다. 영역에 내용이 더 있으면 그 영역의 마지막 줄에 `↓ N줄 더`, 위로 넘쳤으면 이름표 아래 첫 줄에 `↑ N줄 더`.
+- 꼬리 한 줄: 키 안내(faint, `t`는 좁은 화면에서만). 복사와 새로 읽기의 결과는 꼬리 줄 오른쪽에 2초 보인다.
+- 시간은 고정폭 열에 오른쪽 맞춤이다: 정리할 것은 맨 앞 칸의 `▶` 다음 빈칸 뒤 4칸, TRAIL은 5칸(오늘이면 `15:58`). 형식은 `방금`, `12m`, `2h`, `22h`(48시간 안), `3d`.
+- 상태 라벨은 고정폭 4칸 열: `NOW `, `OPEN`, `PARK`, `TODO`, `DONE`. id(t7, e6, r2)는 화면에 보이지 않는다.
+- 쓰는 기호는 `→ ↩ ⇄ ▶ ● ↻ ✕ ■ □ ┄ │ ↑ ↓ · “ ”`뿐이다. 모두 한 칸 폭이다.
+- 화면이 60칸이나 12줄보다 작으면 내용 대신 "화면이 너무 작습니다" 안내만 그린다.
+- 모든 줄은 폭을 넘지 않는다. 넘는 글은 `…`로 자른다(ink의 `truncate-end`). 돌아갈 명령만 꺾으며, 그 줄 수를 알려고 폭을 직접 잰다(ink와 같은 판의 string-width).
+
+#### 영역과 focus
+- focus를 받는 영역은 셋이다: 정리할 것(LEFT OPEN, STALE, PROPOSALS), BOARD(DOING 이하), TRAIL. `tab`과 `shift+tab`으로 돈다.
+- focus된 영역은 그 첫 이름표를 반전으로 그린다.
+- 정리할 것은 항목 단위로 고른다. 고른 항목은 맨 앞 칸에 `▶`, 정리할 것에 focus가 있으면 그 줄 전체를 `sel`로 그린다(focus가 다른 영역이면 `▶`만). 선택은 순서가 아니라 항목(task_id, proposal id)을 따라가고, 그 항목이 사라지면 같은 자리의 항목으로 간다. BOARD와 TRAIL은 줄 단위로 scroll한다.
+- 왼쪽 줄기의 높이는 정리할 것이 먼저 쓰되 절반을 넘지 않고, 나머지를 BOARD가 쓴다. 정리할 것의 높이는 가장 길게 펼쳐지는 항목을 골랐을 때를 기준으로 정한다(고른 항목이 바뀔 때 BOARD가 밀리지 않게).
+
+#### 키
+`tab`/`shift+tab` 영역, `↑ ↓`/`j k` 이동, `PgUp PgDn`/`space`, `g G`, `c` 고른 하다 만 task의 돌아갈 명령 복사(pbcopy), `t` TRAIL 바꿔 보기(좁은 화면), `r` 새로 읽기, `q`/`Ctrl+C` 나가기. 한 덩어리로 들어온 여러 키는 모두 차례로 처리한다. 단 키가 아닌 글자가 하나라도 섞인 덩어리(붙여 넣은 글, terminal이 늦게 보낸 답)는 통째로 버린다. 나갈 때(q, signal)는 ink가 alternate screen을 풀고 cursor와 terminal 설정을 되돌린다.
+
+#### 강조
+위계는 밝기 세 단계와 반전으로 만든다. 색(hue)은 상태에만 쓴다.
+
+| 요소 | 역할 |
+|---|---|
+| `KOGUMA`, 구역 이름표(TRAIL 포함), 에픽 제목, NOW task의 제목, 하다 만 task의 제목 | `strong` 굵게 |
+| task 제목(OPEN, PARK), 오래 내려놓은 task의 제목, 다음 행동의 본문, 돌아갈 명령, TRAIL 도착지, 제안의 글, 둘째 줄의 자리 | `text` |
+| 이름표의 한글 부제와 수, 점선, project, 시간, 머리 줄의 내역, `끝의 조건`과 그 글, `다음` `왜` 같은 낱말, `→`, TRAIL 사유와 출발지, TODO와 DONE task의 줄 전체, 키 안내, `↓ N줄 더` | `faint` |
+| 세로선 | `line` |
+| `NOW` 라벨, `● LIVE`, `↻ 갱신됨` | `ok` |
+| `OPEN` 라벨, `정리할 것 N` 배지(반전), `사유 대기`, `쪼개는 중` | `warn` |
+| `✕ 닿지 못함` | `bad` |
+| `PARK` 라벨 | `text` |
+| `TODO`와 `DONE` 라벨 | `faint` |
+| 고른 줄 | `sel`(fg와 bg) |
+| focus된 이름표 | `strong`의 반전 |
+
+굵게는 `strong`에만 쓴다. TRAIL의 내용에는 굵게를 쓰지 않는다. `dark`와 `light`의 반전(배지, focus된 이름표)은 SGR 7이 아니라 fg를 `sel`의 fg로, bg를 그 역할의 색으로 직접 준다(SGR 7이면 글자색이 terminal의 배경색이 된다). `terminal`은 inverse를 쓴다.
+
+#### theme
+- 색은 값이 아니라 역할로 쓴다. 역할: `strong`, `text`, `faint`, `line`, `ok`, `warn`, `bad`, `sel`(fg, bg). component는 hex를 직접 쓰지 않고 theme의 역할만 쓴다(`src/tui/theme.ts`).
+- `dark`와 `light`에서는 화면의 모든 보이는 글자에 theme의 fg를 준다. terminal의 기본 글자색에 맡기는 글자가 없다. 배경은 칠하지 않는다(반전과 `sel`만 bg를 직접 준다).
+- 내장 theme(값은 배경 `#060A07`과 `#1A1B26`, light는 흰 배경에서 WCAG 대비를 재서 정했다. strong 13 이상, text 8 이상, faint 4~6, line 2~3, 이웃한 단계끼리 1.5배 이상. `test/tui/theme.test.ts`가 다시 계산한다):
+
+  | | strong | text | faint | line | ok | warn | bad | sel fg / bg |
+  |---|---|---|---|---|---|---|---|---|
+  | `dark`(기본) | `#F2F2F2` | `#B8B8B8` | `#858585` | `#555555` | `#6CCB7E` | `#E5B454` | `#F0706A` | `#0B0B0B` / `#D0D0D0` |
+  | `light` | `#111111` | `#3A3A3A` | `#767676` | `#A8A8A8` | `#1A7F37` | `#9A6700` | `#CF222E` | `#FFFFFF` / `#3A3A3A` |
+
+  `terminal`: 색 값을 쓰지 않는다. strong은 굵게, text는 기본 글자색, faint와 line은 dim, ok와 warn과 bad는 ANSI green, yellow, red, sel과 focus는 inverse. `NO_COLOR`(값이 비어 있지 않을 때)나 `--no-color`면 이 theme에서 ANSI 색까지 뺀다(굵게, dim, inverse는 남긴다).
+- 고르는 순서: `--theme <dark|light|terminal|auto>` > 환경 변수 `KOGUMA_THEME` > 설정 `theme` > `auto`. 모르는 이름은 어느 자리에 있든 `koguma board: 모르는 theme입니다 ...`를 stderr에 쓰고 exit 2. `NO_COLOR`와 `--no-color`는 이 순서보다 앞선다.
+- 설정은 `koguma settings set theme <dark|light|terminal|auto>`. 값의 목록은 ops가 `src/tui/`를 읽지 않도록 `src/narrow.ts`의 `THEME_CHOICES`에 있다. schema에 첫 값의 행이 없어 처음 정할 때 행을 만들며, 그 전에는 `settings get`에 나오지 않는다(없으면 `auto`).
+- `auto`는 stdin과 stdout이 tty일 때 terminal에 배경색을 묻는다: OSC 11 질의 뒤에 DA1(`ESC [ c`)을 이어 보내고 DA1의 답이 올 때까지 읽는다. terminal은 차례대로 답하므로 DA1의 답이 오면 OSC 11의 답은 이미 왔거나(그 색) 오지 않는다(dark). 둘 다 1초 안에 답이 없으면 dark. 답의 밝기로 text의 대비가 더 큰 쪽(dark나 light)을 고른다. tty가 아니면 dark. 답은 ink처럼 `readable`과 `read()`로 읽고, 끝나면 stdin을 `pause()`가 아니라 `unref()`로 놓는다(ink가 raw mode를 켤 때 `ref()`로 이어받는다).
+- 사용자가 색을 덮어쓰는 설정은 없다.
+
+#### `--once`
+`koguma board --once [--cols N] [--rows N] [--theme 이름] [--no-color]`는 한 장을 그려 stdout에 내고 끝낸다. tty가 아니어도 같다. 기본 크기는 tty면 그 크기, 아니면 120×40. alternate screen과 입력 처리를 쓰지 않는다. 테스트와 문서의 그림이 이것으로 화면을 뜬다. `FORCE_COLOR=3`을 늘 정하므로 pipe로 보내도 색과 굵게가 나간다(색을 빼는 길은 `NO_COLOR`와 `--no-color`).
+
+#### ink로 그릴 때 지킬 것
+- render option은 `alternateScreen: true`, `incrementalRendering: true`, `exitOnCtrlC: true`, `patchConsole: false`. alternate screen과 cursor의 진입과 복구는 ink에 맡기고 직접 쓰지 않는다.
+- 그리는 높이는 늘 rows 이하다. 넘치면 갱신마다 화면 전체를 지워 깜박인다. 목록은 보이는 줄만 잘라 그린다. 줄마다 고정 폭 Box, 고정 폭 Box에는 `flexShrink={0}`.
+- `useInput`의 `input`은 여러 글자일 수 있으므로 글자마다 처리한다(위 "키"의 덩어리 규칙).
+- `NO_COLOR`는 앱이 처리한다(ink는 무시한다). 색 수준은 `FORCE_COLOR=3`으로 고정한다(truecolor가 낮춰지지 않게).
+- ink와 React를 읽기 전에 `NODE_ENV=production`과 `FORCE_COLOR`를 정한다(`src/tui/env.ts`). tsc는 JSX를 쓰는 module의 맨 위에 `react/jsx-runtime` import를 넣으므로, 진입(`src/tui/main.ts`)에는 JSX를 쓰지 않고 `env.ts`를 먼저 import한다.
+- tty가 아니거나 `--once`면 `renderToString`으로 그리고, component는 크기를 prop으로 받는다.
+- 개발과 시험: `node dist/src/tui/dev/main.js <typical|empty|many|nasty|파일.json> [--once ...]`. fixture의 글은 모두 지어낸 것이다.
 
 
 ## 7. hook의 판정
@@ -275,7 +357,7 @@ terminal 전체 화면으로 보드를 본다. 읽기 전용이다. 의존성 �
 }
 ```
 
-### 7.3 도착 처리 (`src/board.js`의 `arrive`)
+### 7.3 도착 처리 (`src/board.ts`의 `arrive`)
 
 "세션 S가 곳 P에 도착했다"를 처리한다. `hook.prompt`의 6번, `session.bind`, 세션용 `proposal.adopt`가 부른다.
 
@@ -346,7 +428,7 @@ task의 선택지에는 항상 완료와 버림이, 제안의 선택지에는 �
 
 ## 9. 테스트
 
-- `npm test`(`npm run build` 뒤 `node --test "dist/test/*.test.js"`). type 검사는 `npm run typecheck`. 각 테스트는 `test/helper.ts`의 `fresh()`로 빈 저장소를 만들고 `call`로 op를 부른다. 시각은 `at("2026-12-16T09:00:00Z")`나 `later(분)`으로 옮긴다. 예시는 `test/base.test.ts`.
+- `npm test`(`npm run build` 뒤 `node --test "dist/test/**/*.test.js"`). type 검사는 `npm run typecheck`. 각 테스트는 `test/helper.ts`의 `fresh()`로 빈 저장소를 만들고 `call`로 op를 부른다. 시각은 `at("2026-12-16T09:00:00Z")`나 `later(분)`으로 옮긴다. 예시는 `test/base.test.ts`.
 - 주인마다 자기 op의 테스트를 쓴다. 상태 전이 표의 칸, 판정 순서의 가지, 글자 수 제한, 권한(세션용 adopt)을 포함한다.
 - 실제 Claude Code 세션으로 여정을 돌리는 것은 통합 단계에서 한다.
 
@@ -394,7 +476,7 @@ SessionStart에서 차례로 본다. 맞으면 `hook.prompt`에 `spawned: true`(
 - **입력마다**: 사실과 그 세션 id가 채워진 명령만. `same`은 한 줄(연결된 task의 제목). `unbound`는 그 세션의 첫 입력에만 보드의 task 목록을 싣고, 그 뒤에는 한 줄만 싣는다(문맥이 transcript에 쌓이기 때문이다. 필요하면 agent가 `koguma show`로 다시 본다).
 - 끝내거나 내려놓은 뒤의 `unbound`: 보드 일이 아닌 입력(인사, 방금 한 질문에 대한 답)에는 bind하지 않는다.
 
-### 10.6 더하는 op (주인 [C], `src/ops/claude.js`)
+### 10.6 더하는 op (주인 [C], `src/ops/claude.ts`)
 
 - `session.continue {session_id, previous_session_id}`: 이전 세션의 kind, place, 연결을 새 세션으로 옮기고 이전 세션은 `unbound`로 둔다. FOCUS가 이전 세션을 가리키면 새 세션으로 바꾼다. `task_session`에 더한다. 전환은 기록하지 않는다.
 - `task.autonext {task, next_step, next_why}`: `setNext`와 같되 위의 "이미 최신이면 아무것도 하지 않는다"를 지킨다.
@@ -433,3 +515,4 @@ SessionStart에서 차례로 본다. 맞으면 `hook.prompt`에 `spawned: true`(
   - `hook.prompt`의 `sort: true`: 정리 대화를 여는 입력은 도착으로 치지 않는다(skip).
   - user가 아닌 세션(spawned 등)도 입력 때 `responding = 1`이 된다(띄운 세션이 응답하는 동안 일하는 중으로 센다).
 - 2026-12-18 GUI를 걷어내고 TUI로 옮김: Electron 앱(`app/`)을 지우고 보드 화면은 `koguma board`(6.1절)가 된다. 저장소 층, hook, plugin은 그대로다. 이 문서의 앞선 변경 기록에 나오는 앱 이야기는 그때의 사실로 남긴다.
+- 2026-12-18 TypeScript로 옮긴 본체와 ink 화면을 합침: 6.1절을 ink로 만든 화면(B안, theme)에 맞춰 다시 씀. 설정 `theme`을 더함(`settings set theme`, 처음 정할 때 행을 만든다). 남아 있던 `.js` 파일 이름을 `.ts`로. 9절의 test glob이 `test/tui/`도 잡는다.
