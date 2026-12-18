@@ -3,15 +3,17 @@
 import { execFile } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { call } from '../client.js';
-import { home } from '../db.js';
-import { logError } from './log.js';
+import { call } from '../client.ts';
+import { home } from '../db.ts';
+import { get, getOpt, isArray } from '../narrow.ts';
+import type { Env, HookContext } from './main.ts';
+import { logError } from './log.ts';
 
 const TAIL_BYTES = 128 * 1024;
 const LIMIT = { next_step: 80, next_why: 60 };
 
 /** transcript(JSONL)의 끝에서 마지막 assistant 응답의 글을 찾는다. */
-export function transcriptTail(file) {
+export function transcriptTail(file: string | null): string | null {
   if (!file) return null;
   let fd;
   try {
@@ -22,11 +24,11 @@ export function transcriptTail(file) {
     readSync(fd, buf, 0, len, size - len);
     const lines = buf.toString('utf8').split('\n').reverse();
     for (const line of lines) {
-      let o;
+      let o: unknown;
       try { o = JSON.parse(line); } catch { continue; }
-      if (o.type !== 'assistant' || o.isSidechain) continue;
-      const c = o.message?.content;
-      const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x?.type === 'text').map((x) => x.text).join('\n') : '';
+      if (get(o, 'type') !== 'assistant' || get(o, 'isSidechain')) continue;
+      const c = getOpt(get(o, 'message'), 'content');
+      const text = typeof c === 'string' ? c : isArray(c) ? c.filter((x) => getOpt(x, 'type') === 'text').map((x) => get(x, 'text')).join('\n') : '';
       if (text.trim()) return text.trim().slice(0, 4000);
     }
     return null;
@@ -37,7 +39,7 @@ export function transcriptTail(file) {
   }
 }
 
-export function summaryPrompt(t, text) {
+export function summaryPrompt(t: { project: string | null; epic: string | null; title: string | null; next_step: string | null }, text: string): string {
   return [
     '아래는 Claude Code 작업 세션의 마지막 응답이다. 사용자가 나중에 이 task로 돌아왔을 때 가장 먼저 할 행동 하나와 그 이유를 적는다.',
     `task: ${[t.project, t.epic, t.title].filter(Boolean).join(' / ')}`,
@@ -50,10 +52,10 @@ export function summaryPrompt(t, text) {
   ].join('\n');
 }
 
-function cut(s, n) { const a = [...s.trim()]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join(''); }
+function cut(s: string, n: number): string { const a = [...s.trim()]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join(''); }
 
 /** "다음: ..", "이유: .." 두 줄. 읽을 수 없거나 "없음"이면 null. */
-export function parseSummary(out) {
+export function parseSummary(out: unknown): { next_step: string; next_why: string | null } | null {
   const next = String(out ?? '').match(/다음\s*[:：]\s*(.+)/)?.[1]?.trim();
   if (!next || /^없음\.?$/.test(next)) return null;
   const why = String(out).match(/이유\s*[:：]\s*(.+)/)?.[1]?.trim();
@@ -64,7 +66,7 @@ export function parseSummary(out) {
  * claude -p를 사용자의 설정 없이 부른다. --setting-sources project를 빈 폴더에서 쓰면 사용자 전역 hook과 plugin이
  * 올라오지 않고, KOGUMA_INNER가 이 plugin의 hook을 한 번 더 막는다. transcript도 남기지 않는다.
  */
-function claudeP(text, model, env) {
+function claudeP(text: string, model: string, env: Env): Promise<string> {
   const dir = join(home(), 'summarize');
   mkdirSync(dir, { recursive: true });
   return new Promise((resolve, reject) => {
@@ -75,9 +77,9 @@ function claudeP(text, model, env) {
 }
 
 /** input.task가 있으면 그 task만, 없으면 요약할 것 전부. */
-export async function summarize(input, o) {
+export async function summarize(input: unknown, o: HookContext): Promise<string> {
   const run = o.runClaude ?? claudeP;
-  const { model, targets } = await call('summary.targets', input.task ? { task: input.task } : {});
+  const { model, targets } = await call('summary.targets', get(input, 'task') ? { task: get(input, 'task') } : {});
   for (const t of targets) {
     try {
       const text = t.last_message ?? transcriptTail(t.transcript_path);

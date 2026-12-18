@@ -4,56 +4,65 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { EpicStatus, From, Place, PickBoard, PickTask, VerdictObject } from '../types.ts';
 
-const RULES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'plugin', 'rules', 'session.md');
+// build 뒤 dist/src/hook에서 package 맨 위의 plugin/rules/session.md를 가리킨다
+const RULES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'plugin', 'rules', 'session.md');
 
-const TASK_STATE = { todo: '시작 전', now: '하는 중', open: '하다 맒', park: '내려놓음', done: '완료' };
-const EPIC_STATUS = { doing: 'Doing', todo: 'Todo', backlog: 'Backlog', done: 'Done' };
+const TASK_STATE: Record<string, string> = { todo: '시작 전', now: '하는 중', open: '하다 맒', park: '내려놓음', done: '완료' };
+const EPIC_STATUS: Record<string, string> = { doing: 'Doing', todo: 'Todo', backlog: 'Backlog', done: 'Done' };
 
 /** 작업 세션용 규칙(SessionStart에 한 번). koguma가 PATH에 없으면 쓸 명령의 경로를 알려 준다. */
-export function rulesText(sessionId, cmd = 'koguma') {
+export function rulesText(sessionId: string, cmd = 'koguma'): string {
   let text = readFileSync(RULES, 'utf8').replaceAll('{S}', sessionId);
   if (cmd !== 'koguma') text += `\n이 세션에서 \`koguma\` 명령은 PATH에 없다. \`koguma\` 대신 ${cmd}를 쓴다.\n`;
   return text;
 }
 
 /** "project / epic / task". 빈 칸은 뺀다. */
-function full(p) { return [p.project, p.epic, p.task].filter(Boolean).join(' / '); }
+function full(p: Place): string { return [p.project, p.epic, p.task].filter(Boolean).join(' / '); }
 /** 사용자에게 보이는 짧은 이름(W3의 "rest-api / trace 추적"). */
-function short(p) {
+function short(p: Place): string {
   if (p.kind === 'off_board') return '보드 밖의 일';
   return [p.project, p.task ?? p.epic].filter(Boolean).join(' / ');
 }
-function placeLine(p) {
+function placeLine(p: Place): string {
   if (p.kind === 'task') return `${p.task_id} "${full(p)}"`;
   if (p.kind === 'unassigned') return `에픽 ${p.epic_id} "${[p.project, p.epic].filter(Boolean).join(' / ')}"(task 미정)`;
   return '보드 밖의 일(제안함에 적어 둔 새 일)';
 }
 
-function ago(min) {
+function ago(min: number | null | undefined): string {
   if (min == null || min < 1) return '방금';
   if (min < 60) return `${min}분 전에`;
   if (min < 48 * 60) return `${Math.round(min / 60)}시간 전에`;
   return `${Math.round(min / 1440)}일 전에`;
 }
 
+// 숫자로 끝나는 말의 끝소리 받침 번호
+const DIGIT_BATCHIM: Record<string, number> = { 1: 8, 7: 8, 8: 8, 0: 21, 3: 16, 6: 1 };
+
 /** 끝 글자의 받침: 없으면 0, 있으면 받침 번호(ㄹ은 8). 영문과 숫자는 끝소리를 어림한다. */
-function batchim(word) {
+function batchim(word: string): number {
   const c = word.trim().slice(-1);
   const code = c.charCodeAt(0);
   if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28;
-  if (/[0-9]/.test(c)) return { 1: 8, 7: 8, 8: 8, 0: 21, 3: 16, 6: 1 }[c] ?? 0;
+  if (/[0-9]/.test(c)) return DIGIT_BATCHIM[c] ?? 0;
   if (/[lL]/.test(c)) return 8;
   return /[mnMN]/.test(c) ? 4 : 0;
 }
 /** 목적격 조사 을/를. */
-function eul(word) { return word + (batchim(word) ? '을' : '를'); }
+function eul(word: string): string { return word + (batchim(word) ? '을' : '를'); }
 /** 방향 조사 으로/로(ㄹ 받침은 로). 따옴표 뒤에 붙인다. */
-function ro(word) { const b = batchim(word); return b && b !== 8 ? '으로' : '로'; }
+function ro(word: string): string { const b = batchim(word); return b && b !== 8 ? '으로' : '로'; }
 
-function boardLines(board) {
+/** 보드 목록의 에픽 한 줄. doing의 끝의 조건만 싣는다 */
+interface BoardEpic { epic_id: string; project: string; title: string; status: EpicStatus; done_when?: string; tasks: PickTask[] }
+
+function boardLines(board: PickBoard): string[] {
   const lines = [];
-  for (const e of [...board.doing.map((x) => ({ ...x, status: 'doing' })), ...board.other]) {
+  const epics: BoardEpic[] = [...board.doing.map((x): BoardEpic => ({ ...x, status: 'doing' })), ...board.other];
+  for (const e of epics) {
     const cond = e.done_when ? `, 끝의 조건: ${e.done_when}` : '';
     lines.push(`- ${e.epic_id} ${e.project} / ${e.title} (${EPIC_STATUS[e.status] ?? e.status}${cond})`);
     for (const t of e.tasks) lines.push(`  - ${t.task_id} ${t.title} (${TASK_STATE[t.state] ?? t.state})`);
@@ -65,7 +74,7 @@ function boardLines(board) {
  * UserPromptSubmit에 실을 문맥. 실을 것이 없으면 빈 문자열.
  * opts.cmd: agent가 부를 명령, opts.boardSent: 이 세션에 보드 목록을 이미 실었는가.
  */
-export function renderPrompt(v, { cmd = 'koguma', boardSent = false } = {}) {
+export function renderPrompt(v: VerdictObject, { cmd = 'koguma', boardSent = false }: { cmd?: string; boardSent?: boolean } = {}): string {
   const S = v.session?.id;
   const bind = `${cmd} session bind --session ${S}`;
   switch (v.verdict) {
@@ -85,7 +94,7 @@ export function renderPrompt(v, { cmd = 'koguma', boardSent = false } = {}) {
       if (!v.here) return '';
       return `[koguma] 이 세션(${S})은 ${placeLine(v.here)}에 연결되어 있다. 이 일이면 보드 이야기를 하지 않는다.`;
     case 'switch': {
-      const h = v.here, f = v.from;
+      const h = v.here, f: From | null = v.from;
       if (!h) return '';
       if (!v.needs_reason || !f) {
         return `[koguma] 이 세션(${S})은 ${placeLine(h)}에 있다${f ? `. 떠나온 곳: ${placeLine(f)}` : ''}. 보드 이야기를 하지 않는다.`;

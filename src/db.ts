@@ -4,33 +4,36 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { text } from './narrow.ts';
+import type { ErrorCode } from './types.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 export class KogumaError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  code: ErrorCode;
+  constructor(code: ErrorCode, message: string) { super(message); this.code = code; }
 }
 
-export function home() {
+export function home(): string {
   return process.env.KOGUMA_HOME || join(homedir(), 'Library', 'Application Support', 'koguma');
 }
-export function host() { return process.env.KOGUMA_HOST || 'mac'; }
+export function host(): string { return process.env.KOGUMA_HOST || 'mac'; }
 
 /** 현재 시각(UTC ISO 8601). 테스트는 KOGUMA_NOW로 옮긴다. */
-export function now() {
+export function now(): string {
   return process.env.KOGUMA_NOW ? new Date(process.env.KOGUMA_NOW).toISOString() : new Date().toISOString();
 }
-export function minutesBetween(a, b) { return Math.floor((new Date(b) - new Date(a)) / 60000); }
+export function minutesBetween(a: string, b: string): number { return Math.floor((new Date(b).getTime() - new Date(a).getTime()) / 60000); }
 
-let board = null, local = null, opened = null;
+let board: DatabaseSync | null = null, local: DatabaseSync | null = null, opened: string | null = null;
 
-function open(file) {
+function open(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000; PRAGMA foreign_keys = ON;');
   return db;
 }
 
-export function openBoard() {
+export function openBoard(): DatabaseSync {
   if (board && opened === home()) return board;
   closeAll();
   mkdirSync(home(), { recursive: true });
@@ -41,7 +44,7 @@ export function openBoard() {
 }
 
 /** 이 머신에만 두는 것(cwd, transcript_path). 원본에도 export에도 넣지 않는다. */
-export function openLocal() {
+export function openLocal(): DatabaseSync {
   openBoard();
   if (local) return local;
   local = open(join(home(), 'local.db'));
@@ -50,13 +53,13 @@ export function openLocal() {
   return local;
 }
 
-export function closeAll() {
+export function closeAll(): void {
   for (const d of [board, local]) { try { d?.close(); } catch {} }
   board = local = opened = null;
 }
 
 /** op 하나가 transaction 하나다. 쓰기였으면 rev를 올린다. */
-export function tx(db, write, fn) {
+export function tx<T>(db: DatabaseSync, write: boolean, fn: () => T): T {
   db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const out = fn();
@@ -69,6 +72,6 @@ export function tx(db, write, fn) {
   }
 }
 
-export function rev(db) {
-  return Number(db.prepare("SELECT value FROM meta WHERE key = 'rev'").get().value);
+export function rev(db: DatabaseSync): number {
+  return Number(text(db.prepare("SELECT value FROM meta WHERE key = 'rev'").get(), 'value'));
 }
