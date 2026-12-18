@@ -4,7 +4,26 @@
   "private": true,
   "description": "고구마수확기 (PTM, Potato Tuber Machine): 착수해 둔 일을 마주하고 수습하게 하는 보드",
   "type": "module",
-  "bin": { "koguma": "bin/koguma.js" },
-  "engines": { "node": ">=24" },
-  "scripts": { "test": "node --test \"test/*.test.js\"" }
+  "bin": {
+    "koguma": "bin/koguma.js"
+  },
+  "engines": {
+    "node": ">=25.8"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "npm run build && node --test \"dist/test/**/*.test.js\""
+  },
+  "dependencies": {
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
+    "string-width": "^8.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.13",
+    "@types/react": "^19.3.4",
+    "ink-testing-library": "^4.0.0",
+    "typescript": "^7.1.2"
+  }
 }
