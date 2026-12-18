@@ -217,6 +217,34 @@ test('terminal theme: 색 값을 쓰지 않는다. NO_COLOR면 ANSI 색까지 �
   for (const code of ['1', '2', '7']) assert.match(plain, new RegExp(`\\u001b\\[${code}m`), `SGR ${code}가 남는다`);
 });
 
+test('terminal theme의 강조: dim은 faint와 line에만 있고 줄 전체로 번지지 않는다', () => {
+  for (const noColor of [false, true]) {
+    const ls = lines(draw(fixture('typical', NOW), 120, 40, makeTheme('terminal', noColor), { focus: 'board' }));
+    /** 글 s의 보이는 글자가 모두 dim과 bold가 그 값인가 */
+    const role = (s: string, dim: boolean, bold: boolean, n = Infinity) => {
+      for (const l of ls) {
+        const cs = cells(l);
+        const at = cs.map((c) => c.ch).join('').indexOf(s);
+        if (at < 0) continue;
+        const vs = cs.slice(at, at + [...s].length).slice(0, n).filter((c) => c.ch.trim());
+        assert.ok(vs.every((c) => c.dim === dim && c.bold === bold), `${s}(noColor ${noColor}): dim ${vs.map((c) => c.dim).join(' ')} bold ${vs.map((c) => c.bold).join(' ')}`);
+        return;
+      }
+      throw new Error(`없음: ${s}`);
+    };
+    role('KOGUMA', false, true);
+    role('정산 대사 쿼리 고치기', false, false);   // 머리 둘째 줄(지금)의 자리는 text
+    role('NOW   정산', false, false, 3);
+    role('월말 정산 자동화', false, true);
+    role('PARK  센서', false, false, 4);
+    role('사진 정리 스크립트', false, false);
+    role('하다 만 task', true, false);
+    role('끝의 조건', true, false);
+    role('│', true, false);
+    role('tab 영역', true, false);
+  }
+});
+
 test('--once: run이 tty가 아닌 stdout에 한 장을 쓰고 끝낸다. NO_COLOR와 --no-color', async () => {
   const src: Source = staticSource(fixture('typical', NOW));
   const outOf = async (args: Parameters<typeof run>[0], env: NodeJS.ProcessEnv = {}) => {

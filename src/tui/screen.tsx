@@ -20,11 +20,19 @@ function spanStyle(th: Theme, s: Span, sel: boolean): TextStyle {
   return s.inv ? th.inverse(s.role) : th.style(s.role);
 }
 
+/**
+ * 바깥 Text에 줄 style 가운데 안쪽 조각이 덮어쓸 수 있는 색, 배경, 반전만 남긴다.
+ * ink의 안쪽 Text는 바깥의 dim과 굵게를 끌 수 없어, 남기면 줄의 모든 조각에 번진다(terminal theme의 faint가 dim이다).
+ */
+function outerStyle({ dimColor: _dim, bold: _bold, ...rest }: TextStyle): TextStyle {
+  return rest;
+}
+
 function Spans({ spans, sel, base }: { spans: Span[]; sel: boolean; base: Role }) {
   const th = useTheme();
-  // 바깥 Text의 style은 ink가 잘랐을 때 붙이는 …에도 입혀진다
+  // 바깥 Text의 style은 ink가 잘랐을 때 붙이는 …에도 입혀진다(terminal theme에서는 dim이 빠져 기본 글자색)
   return (
-    <Text wrap="truncate-end" {...(sel ? th.sel(base) : th.style(base))}>
+    <Text wrap="truncate-end" {...outerStyle(sel ? th.sel(base) : th.style(base))}>
       {spans.map((s, i) => <Text key={i} {...spanStyle(th, s, sel)}>{s.t}</Text>)}
     </Text>
   );
