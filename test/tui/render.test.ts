@@ -245,3 +245,55 @@ test('모르는 theme 이름은 오류로 알리고 끝낸다', async () => {
   assert.equal(await run({ once: true }, { source: src, env: { KOGUMA_THEME: 'neon' }, stdout, stderr }), 2);
   assert.match(err, /KOGUMA_THEME/);
 });
+
+test('강조 표: 상태 라벨 다섯과 역할별 색, 굵게는 strong에만', () => {
+  const p = { strong: 'rgb(242,242,242)', text: 'rgb(184,184,184)', faint: 'rgb(133,133,133)', line: 'rgb(85,85,85)', ok: 'rgb(108,203,126)', warn: 'rgb(229,180,84)', bad: 'rgb(240,112,106)' };
+  const ls = lines(draw(fixture('typical', NOW), 120, 40, THEMES[0]!, { focus: 'board' }));
+  const text = ls.map(strip).join('\n');
+  for (const re of [/ {3}DONE {2}지금 정산 흐름 파악/, / {3}TODO {2}대사 결과 알림/, / {3}PARK {2}센서 자리 옮기기 {2}· 알림이 되고 나면/, / {3}OPEN {2}물 주기 알림 설정/]) assert.match(text, re);
+  /** 줄에서 글 s가 시작하는 자리의 cell들 */
+  const find = (s: string, from = 0) => {
+    for (const l of ls.slice(from)) {
+      const cs = cells(l);
+      const joined = cs.map((c) => c.ch).join('');
+      const at = joined.indexOf(s);
+      if (at >= 0) return cs.slice(at, at + [...s].length);
+    }
+    throw new Error(`없음: ${s}`);
+  };
+  /** 글 s(앞의 n글자만 보려면 n)의 보이는 글자가 모두 want 색이고 굵기가 bold인가 */
+  const role = (s: string, want: string, bold = false, n = Infinity) => {
+    const cs = find(s).slice(0, n).filter((c) => c.ch.trim());
+    assert.ok(cs.every((c) => c.fg === want), `${s}: ${cs.map((c) => c.fg).join(' ')} != ${want}`);
+    assert.ok(cs.every((c) => c.bold === bold), `${s}: 굵게 ${bold}`);
+  };
+  role('KOGUMA', p.strong, true);
+  role('● LIVE', p.ok);
+  role('NOW   정산', p.ok, false, 3);
+  role('정산 대사 쿼리 고치기', p.text);   // 머리 둘째 줄(지금)
+  role('OPEN  용어집', p.warn, false, 4);
+  role('PARK  센서', p.text, false, 4);
+  role('DONE  지금', p.faint, false, 4);
+  role('지금 정산 흐름 파악', p.faint);
+  role('쪼개는 중', p.warn);
+  role('사유 대기', p.warn);
+  role('월말 정산 자동화', p.strong, true);
+  role('끝의 조건', p.faint);
+  role('하다 만 task', p.faint);
+  role('용어집 초안', p.strong, true);     // 고른 하다 만 task(focus가 BOARD라 반전 없음)
+  role('물 주기 알림 설정', p.strong, true); // 고르지 않은 하다 만 task
+  role('사진 정리 스크립트', p.text);       // 제안의 글
+  role('│', p.line);
+  role('tab 영역', p.faint);
+  // TRAIL의 도착지는 보통 글자(굵게 없음)
+  const trailDest = ls.map((l) => cells(l)).find((cs) => cs.map((c) => c.ch).join('').includes('⇄ ledger'))!;
+  const at = trailDest.map((c) => c.ch).join('').indexOf('⇄ ledger') + 2;
+  assert.ok(trailDest.slice(at, at + 6).every((c) => c.fg === p.text && !c.bold));
+  // 굵게는 strong 색에만
+  for (const l of ls) for (const c of cells(l)) if (c.bold && c.ch.trim() && !c.bg) assert.equal(c.fg, p.strong, `굵은 ${c.ch}`);
+  // 닿지 못함은 bad
+  const off = lines(draw(fixture('typical', NOW), 120, 40, THEMES[0]!, {}, { status: { ok: false, changedAt: null } }));
+  const cs = cells(off[0]!);
+  const i = cs.map((c) => c.ch).join('').indexOf('✕ 닿지 못함');
+  assert.ok(cs.slice(i, i + 7).filter((c) => c.ch.trim()).every((c) => c.fg === p.bad));
+});
