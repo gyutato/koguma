@@ -65,7 +65,7 @@
       "text": "프로젝트, 에픽, task의 추가, 수정, 이동, 버림은 사용자(앱)와 정리 대화만 한다.",
       "status": "differs",
       "how": "편집용 명령은 사용자가 CLI로, 또는 정리 대화(/koguma:sort)가 부른다. 작업 세션이 쓰지 못하게 하는 것은 규칙(session.md)의 문장뿐이다(Q-10 관례).",
-      "gap": "사용자의 편집 경로가 앱이 아니라 CLI다(앱 편집은 MVP에서 뺌). 명령이 작업 세션의 편집을 거부하지는 않는다.",
+      "gap": "사용자의 편집 경로가 화면이 아니라 CLI다(화면에서의 편집은 MVP에서 뺌). 명령이 작업 세션의 편집을 거부하지는 않는다.",
       "evidence": [
         "src/ops/edit.js:1",
         "plugin/rules/session.md:55",
@@ -124,14 +124,13 @@
       "priority": "P1",
       "text": "덤프 칸은 쉼표로 구분한 텍스트. 전부 보이고, 지우거나 끝이 있는 일 하나를 제안함에.",
       "status": "done",
-      "how": "dump add가 쉼표(전각 쉼표 포함)로 나눠 항목마다 80자 제한으로 넣는다. dump remove로 지우고, dump propose는 떼어 낸 한 줄을 제안(source dump)으로 넣으며 덤프 항목은 남긴다. 보드 창 아래 막대의 Dump를 누르면 전부 보인다(읽기만).",
+      "how": "dump add가 쉼표(전각 쉼표 포함)로 나눠 항목마다 80자 제한으로 넣는다. dump remove로 지우고, dump propose는 떼어 낸 한 줄을 제안(source dump)으로 넣으며 덤프 항목은 남긴다. 보드 화면 BOARD 패널의 DUMP 구역에 전부 보인다(읽기만).",
       "gap": "",
       "evidence": [
         "src/ops/edit.js:335",
         "src/ops/edit.js:350",
         "src/ops/edit.js:361",
-        "app/renderer/board.js:216",
-        "test/edit.test.js:392"
+        "src/tui/render.js"
       ]
     },
     {
@@ -140,14 +139,13 @@
       "priority": "P1",
       "text": "앱은 Doing 에픽을 접지 않고 task, 상태, 진척, 다음 행동을 보인다. 하다 만 task와 전환이 위.",
       "status": "done",
-      "how": "보드 창이 위에서부터 최근 전환(앞 5건), 하다 만 task(줄 전체 반전), Doing 카드(task, 상태 라벨, 진척, 다음 행동과 왜 또는 계기), 접은 Todo, Backlog, Done을 보인다. T4가 fixture로 띄워 스크린샷으로 확인했다.",
+      "how": "보드 화면(koguma board)이 정리할 것 패널에 하다 만 task를, TRAIL 패널에 최근 전환을, BOARD 패널에 Doing 에픽(task, 상태 라벨, 진척 막대, 다음 행동, 끝의 조건, 내려놓은 것의 계기)을 접지 않고 보인다. Todo, Backlog, Done은 한 줄씩이다. 좁은 화면에서는 정리할 것이 맨 위다.",
       "gap": "",
       "evidence": [
-        "app/renderer/board.js:254",
-        "app/renderer/board.js:155",
-        "src/ops/read.js:114",
-        "test/read.test.js:68",
-        "20261216-ptm-mvp.T4.report.md:41"
+        "src/tui/render.js",
+        "src/tui/main.js",
+        "test/tui.test.js",
+        "src/ops/read.js:114"
       ]
     },
     {
@@ -156,10 +154,10 @@
       "priority": "P1",
       "text": "앱에서 에픽과 task를 추가, 편집, 이동, 삭제하고 완료, 내려놓음, 버림으로 바꾼다.",
       "status": "not_built",
-      "how": "보드 창은 읽기 전용이다(펼치기, 복사, 목록 열기만). 같은 일은 CLI 편집 명령(epic, task의 add, edit, set, delete)과 정리 대화로 한다.",
+      "how": "보드 화면은 읽기 전용이다(이동, 펼치기, 돌아갈 명령 복사만). 같은 일은 CLI 편집 명령(epic, task의 add, edit, set, delete)과 정리 대화로 한다.",
       "gap": "MVP에서 뺌.",
       "evidence": [
-        "app/main.js:2",
+        "src/tui/main.js",
         "docs/contract.md:15",
         "src/ops/edit.js:307"
       ]
@@ -169,15 +167,13 @@
       "group": "뼈대",
       "priority": "P1",
       "text": "세션이 바꾼 내용이 열려 있는 앱과 메뉴 막대에 곧바로 보인다.",
-      "status": "done",
-      "how": "쓰기 transaction마다 meta.rev가 오르고 koguma watch가 0.4초 간격으로 보다가 바뀌면 한 줄을 낸다. 앱은 그 줄마다, 그리고 5초마다 view를 다시 읽는다. 임시 저장소에서 watch가 쓰기 뒤 rev 0에서 1로 한 줄을 더 내는 것을 이번에 확인했다.",
-      "gap": "",
+      "status": "partial",
+      "how": "쓰기 transaction마다 meta.rev가 오른다. 보드 화면은 0.4초마다 rev를 보고 바뀌었으면 view를 다시 읽고, 5초마다 한 번은 바뀌지 않았어도 읽는다. pty에서 다른 process가 task를 더한 뒤 약 1초 안에 화면에 '갱신됨'과 바뀐 수가 나오는 것을 확인했다.",
+      "gap": "메뉴 막대가 없어져, 보드 화면을 띄워 두지 않으면 보이지 않는다.",
       "evidence": [
         "src/db.js:63",
-        "src/cli.js:62",
-        "app/main.js:74",
-        "app/main.js:229",
-        "20261216-ptm-mvp.T4.report.md:48"
+        "src/tui/main.js",
+        "docs/contract.md"
       ]
     },
     {
@@ -275,14 +271,13 @@
       "group": "뼈대",
       "priority": "P1",
       "text": "다 쪼갰다고 표시하지 않은 에픽은 진척을 분수 대신 task 수로 보인다.",
-      "status": "partial",
-      "how": "split_done이 아니면 view의 progress.done이 null이고, Doing 카드와 koguma show는 'N tasks'로 보인다.",
-      "gap": "보드 창의 Done 열은 progress.done을 그대로 찍어, 쪼갰다고 표시하지 않은 채 닫은 에픽이 'null/N'으로 보인다. 임시 저장소에서 view가 done null을 내는 것을 확인했고, 앱의 fixture에는 이 경우가 없다.",
+      "status": "done",
+      "how": "split_done이 아니면 view의 progress.done이 null이고, 보드 화면의 Doing 카드는 'task N개 · 쪼개는 중'으로, Done 줄은 'task N'으로 보인다. koguma show도 'N tasks'다.",
+      "gap": "",
       "evidence": [
         "src/ops/read.js:15",
-        "src/ops/read.js:126",
-        "app/renderer/board.js:157",
-        "app/renderer/board.js:194"
+        "src/tui/render.js",
+        "test/tui.test.js"
       ]
     },
     {
@@ -292,7 +287,7 @@
       "text": "세션이 입력을 보고 자기 task를 조용히 연결. 좁혀지지 않으면 묻고, 틀린 연결은 사용자가 고침.",
       "status": "partial",
       "how": "연결되지 않은 세션의 첫 입력에 hook이 보드 목록과 bind 명령을 싣고, agent가 규칙대로 조용히 session bind를 부르거나 후보를 번호로 묻는다. T6 실제 세션에서 둘 다 확인했다.",
-      "gap": "틀린 연결을 메뉴 막대나 앱에서 고치는 길이 없다(앱 편집과 FR-58을 MVP에서 뺌).",
+      "gap": "틀린 연결을 화면에서 고치는 길이 없다(화면 편집과 FR-58을 MVP에서 뺌).",
       "evidence": [
         "src/hook/render.js:72",
         "plugin/rules/session.md:11",
@@ -402,11 +397,11 @@
       "priority": "P1",
       "text": "최근 전환 몇 건을 순서대로 볼 수 있다.",
       "status": "done",
-      "how": "koguma trail(기본 10건), koguma show(5건), 보드 창 맨 위 Trail(5건)이 최근 것부터 보인다. 기록은 trail_keep(50)건으로 잘린다.",
+      "how": "koguma trail(기본 10건), koguma show(5건), 보드 화면의 TRAIL 패널(view가 주는 만큼, scroll)이 최근 것부터 보인다. 기록은 trail_keep(50)건으로 잘린다.",
       "gap": "",
       "evidence": [
         "src/ops/read.js:238",
-        "app/renderer/board.js:5",
+        "src/tui/render.js",
         "src/board.js:306",
         "test/read.test.js:186"
       ]
@@ -417,14 +412,14 @@
       "priority": "P1",
       "text": "하다 만 task마다 돌아가는 방법(머신, 다시 여는 명령). 기본은 예전 세션을 다시 연다.",
       "status": "done",
-      "how": "task_session에서 가장 최근의 사용자 세션을 골라 머신과 세션 id를 주고, 같은 머신이면 local.db의 cwd로 \"cd '<cwd>' && claude --resume <id>\"를 만든다. koguma where, view의 left_open.return, 보드 창의 펼친 줄(Copy 단추)에 나온다.",
+      "how": "task_session에서 가장 최근의 사용자 세션을 골라 머신과 세션 id를 주고, 같은 머신이면 local.db의 cwd로 \"cd '<cwd>' && claude --resume <id>\"를 만든다. koguma where, view의 left_open.return, 보드 화면에서 선택한 하다 만 task 아래에 나오고 c 키로 복사한다.",
       "gap": "",
       "evidence": [
         "src/board.js:189",
         "src/board.js:204",
         "src/ops/read.js:249",
-        "app/renderer/board.js:106",
-        "test/read.test.js:169"
+        "test/read.test.js:169",
+        "src/tui/main.js"
       ]
     },
     {
@@ -543,7 +538,7 @@
       "text": "완료는 사용자가 끝났다고 말할 때만 세션이 표시. 정리 대화와 앱엔 어느 상태든 완료가 있다.",
       "status": "partial",
       "how": "규칙이 사용자가 끝났다고 말할 때만 task done을 부르게 한다. 정리 차례의 하다 만 task와 오래 내려놓은 task에 '완료'가 있고, task set --state done은 todo, now, open, park에서 된다(버린 task는 되살린 뒤).",
-      "gap": "앱의 완료 선택지는 없다(앱 편집을 MVP에서 뺌).",
+      "gap": "화면의 완료 선택지는 없다(화면 편집을 MVP에서 뺌).",
       "evidence": [
         "plugin/rules/session.md:44",
         "src/ops/sort.js:54",
@@ -642,13 +637,12 @@
       "group": "숫자",
       "priority": "P1",
       "text": "메뉴 막대에 N을 항상. 누르면 내역, 지금 위치, 보드 위의 마지막 task, 보드 창 열기.",
-      "status": "done",
-      "how": "tray 제목이 두 자리 N이고, 메뉴에 하다 만 task, 제안함(그중 task 미정), 오래 내려놓은 task, 지금 위치, 보드 밖일 때 보드 위의 마지막 task, Open board가 있다. T4가 fixture로 실행해 확인했다.",
-      "gap": "",
+      "status": "differs",
+      "how": "메뉴 막대가 없다(2026-12-18에 GUI를 걷어냄). N은 koguma count와 보드 화면 머리 줄의 배지로 보이고, 머리 줄에 내역(하다 만 것, 제안, 오래 둔 것), 지금 위치, 보드 밖일 때 보드 위의 마지막 task가 있다.",
+      "gap": "terminal 밖에서 늘 보이는 숫자가 없다. Claude Code statusline에 넣는 것은 아직 하지 않았다.",
       "evidence": [
-        "app/main.js:120",
-        "app/main.js:153",
-        "20261216-ptm-mvp.T4.report.md:19"
+        "src/tui/render.js",
+        "src/ops/read.js:247"
       ]
     },
     {
@@ -687,12 +681,11 @@
       "priority": "P1",
       "text": "결정이 끝난 자리는 앱에 자리마다 수를 보인다.",
       "status": "done",
-      "how": "view.counts(제안함, 덤프, 내려놓은 task, Todo, Backlog, Done)를 보드 창의 열 라벨과 아래 막대 단추에 두 자리로 보인다.",
+      "how": "view.counts를 보드 화면의 구역 머리(TODO n, BACKLOG n, PARKED n, DONE n, DUMP n)와 정리할 것 패널의 제목에 보인다.",
       "gap": "",
       "evidence": [
         "src/ops/read.js:144",
-        "app/renderer/board.js:192",
-        "app/renderer/board.js:257",
+        "src/tui/render.js",
         "test/read.test.js:132"
       ]
     },
@@ -862,12 +855,12 @@
       "priority": "-",
       "text": "먼저 찾아간다. 사용자가 앱을 열거나 요청하는 것을 전제로 하지 않는다(처음 채우기 예외).",
       "status": "partial",
-      "how": "메뉴 막대의 N은 늘 보이고, 세션 안의 질문은 세션 도착 때 나온다.",
-      "gap": "정리 권유(FR-41)가 없어 정리는 사용자가 N을 보고 /koguma:sort를 쳐야 시작된다. 처음 채우기도 설치가 열지 않는다.",
+      "how": "세션 안의 질문은 세션 도착 때 나온다. N은 보드 화면을 띄워 둔 동안과 koguma count를 부를 때 보인다.",
+      "gap": "메뉴 막대가 없어져 늘 보이는 숫자가 없다(statusline 연결은 아직). 정리 권유(FR-41)가 없어 정리는 사용자가 /koguma:sort를 쳐야 시작된다. 처음 채우기도 설치가 열지 않는다.",
       "evidence": [
-        "app/main.js:153",
+        "src/tui/render.js",
         "docs/contract.md:16",
-        "scripts/install.sh:83"
+        "scripts/install.sh"
       ]
     },
     {
@@ -976,12 +969,12 @@
       "priority": "-",
       "text": "저장 위치 교체 가능. 앱, CLI, hook은 저장소 층 하나만 거친다. P1은 VM 한 곳.",
       "status": "differs",
-      "how": "앱, CLI, hook은 client.js의 call(op, args) 하나만 부르고 저장 위치를 아는 곳은 db.js뿐이다. 앱은 koguma view를 실행해 읽는다.",
+      "how": "보드 화면, CLI, hook은 client.js의 call(op, args) 하나만 부르고 저장 위치를 아는 곳은 db.js뿐이다(보드 화면이 rev를 보는 것만 db.js를 직접 부른다).",
       "gap": "원본이 VM이 아니라 이 Mac의 로컬 저장소다(MVP의 선택). call을 다른 머신으로 보내는 구현은 없다.",
       "evidence": [
         "src/client.js:29",
         "src/db.js:14",
-        "app/main.js:53"
+        "src/tui/main.js"
       ]
     },
     {
@@ -989,16 +982,14 @@
       "group": "시스템 구성에서 나온 제약",
       "priority": "-",
       "text": "세션을 막지 않는다. 저장소에 닿지 못하면 hook은 조용히 빠지고, 그 사실을 메뉴 막대에 표시.",
-      "status": "done",
-      "how": "koguma hook은 무슨 일이 있어도 exit 0이고, 실패하면 출력 없이 hook.log에 남긴다. 잠긴 board.db에서 2.25초 안에 빠진다(busy_timeout 2초, hook timeout 3초). 앱은 읽지 못하면 마지막 내용을 두고 '닿지 못함'과 흐린 아이콘을 보인다.",
-      "gap": "",
+      "status": "differs",
+      "how": "koguma hook은 무슨 일이 있어도 exit 0이고, 실패하면 출력 없이 hook.log에 남긴다. 잠긴 board.db에서 2.25초 안에 빠진다(busy_timeout 2초, hook timeout 3초). 보드 화면은 읽지 못하면 마지막 내용을 두고 머리 줄에 '닿지 못함'을 보인다.",
+      "gap": "표시하는 곳이 메뉴 막대가 아니라 보드 화면이다.",
       "evidence": [
         "src/cli.js:28",
         "src/hook/main.js:29",
         "src/db.js:29",
-        "app/main.js:123",
-        "20261216-ptm-mvp.T6.result.md:31",
-        "20261216-ptm-mvp.T4.report.md:113"
+        "src/tui/render.js"
       ]
     },
     {
@@ -1020,12 +1011,11 @@
       "priority": "-",
       "text": "반영 지연. 세션의 쓰기가 앱과 메뉴 막대에 몇 초 안에 보인다.",
       "status": "done",
-      "how": "watch의 0.4초 간격과 앱의 5초 polling으로 몇 초 안에 보인다. T4에서 fixture를 바꾸자 0.2초 안에 tray와 창이 바뀌었다.",
+      "how": "보드 화면이 0.4초마다 rev를 본다. pty에서 쓰기 뒤 약 1초 안에 화면이 바뀌었다.",
       "gap": "",
       "evidence": [
-        "src/cli.js:71",
-        "app/main.js:9",
-        "20261216-ptm-mvp.T4.report.md:48"
+        "src/tui/main.js",
+        "test/tui.test.js"
       ]
     },
     {
@@ -1077,14 +1067,11 @@
       "group": "정보와 화면",
       "priority": "-",
       "text": "디자인 기조 olivvy-design. 회색 다섯, 2px 선, 둥근 모서리, 그림자, 움직임 없음, check.py 0.",
-      "status": "done",
-      "how": "회색 다섯 토큰, 2px 선, transition, animation, shadow 금지를 CSS로 두었고 check.py가 ok(위반 0)다(T4, T6).",
-      "gap": "",
+      "status": "differs",
+      "how": "terminal 화면이라 olivvy-design을 옮기지 않았다. 사용자의 말에 따라 다른 TUI(claude-flightdeck, agent-deck)를 참고한 모양이다: 둥근 테두리 패널, 상태별 색 glyph, 본문은 terminal 기본색.",
+      "gap": "회색 다섯과 '둥근 모서리 없음'을 따르지 않는다. check.py의 대상이 아니다. 화면에 움직임은 LIVE 표시의 1초 깜박임 하나다.",
       "evidence": [
-        "app/renderer/index.html:16",
-        "app/renderer/index.html:18",
-        "20261216-ptm-mvp.T4.report.md:40",
-        "20261216-ptm-mvp.T6.result.md:44"
+        "src/tui/render.js"
       ]
     },
     {
@@ -1092,14 +1079,12 @@
       "group": "정보와 화면",
       "priority": "-",
       "text": "색에 기대지 않는 상태. 라벨과 반전으로 구분하고 키보드로 모든 조작, focus가 보인다.",
-      "status": "done",
-      "how": "task 상태는 DONE, NOW, OPEN, PARK, TODO 라벨과 반전으로 구분한다. 줄과 단추는 button이고 focus-visible 외곽선이 있으며 Tab, Enter, Space, Escape로 펼치고 닫는다(T4 확인). 보드 창은 읽기 전용이라 조작은 펼치기, 복사, 목록 열기뿐이다.",
-      "gap": "",
+      "status": "partial",
+      "how": "task 상태는 glyph와 글자 라벨(하는 중, 하다 맒, 내려놓음, 시작 전, 끝남)로 구분한다. 조작은 모두 키보드다. --no-color와 NO_COLOR로 색 없이 그릴 수 있다.",
+      "gap": "어느 패널에 focus가 있는지는 테두리 색으로만 보인다(정리할 것 패널의 선택 표시 ▸는 색 없이도 보인다).",
       "evidence": [
-        "app/renderer/board.js:6",
-        "app/renderer/index.html:24",
-        "app/renderer/board.js:294",
-        "20261216-ptm-mvp.T4.report.md:57"
+        "src/tui/render.js",
+        "src/tui/main.js"
       ]
     },
     {
@@ -1108,11 +1093,11 @@
       "priority": "-",
       "text": "첫눈에 유한함. 보드 창 첫 화면에서 하다 만 task의 개수와 목록이 스크롤 없이 보인다.",
       "status": "done",
-      "how": "최근 전환을 5건으로 줄여 하다 만 task가 첫 화면에 들어오게 했다. T4의 many fixture(1080x800)에서 Trail 5줄과 Left open 8줄이 스크롤 없이 보였다.",
+      "how": "보드 화면 머리 줄에 하다 만 task의 수가 있고, 정리할 것 패널이 하다 만 task부터 보인다(넓은 화면은 오른쪽 위, 좁은 화면은 맨 위).",
       "gap": "",
       "evidence": [
-        "app/renderer/board.js:5",
-        "20261216-ptm-mvp.T4.report.md:44"
+        "src/tui/render.js",
+        "test/tui.test.js"
       ]
     }
   ],
@@ -1276,20 +1261,19 @@
       ]
     },
     {
-      "what": "앱의 userData를 koguma-app으로 분리, 스스로 뜰 때 키보드 focus를 가져가지 않음",
-      "why": "앱 이름 때문에 Electron 기본 profile 폴더가 KOGUMA_HOME 기본값과 겹치고, 확인 중 사용자의 키보드 입력을 빼앗은 일이 있어서(계약 변경 기록 T4).",
+      "what": "install.sh, uninstall.sh(CLI link, plugin user scope 등록, 예전 설치가 남긴 앱 치우기)",
+      "why": "계약 2절의 설치 단계.",
       "evidence": [
-        "app/main.js:207",
-        "app/main.js:162"
+        "scripts/install.sh",
+        "scripts/old-app.sh"
       ]
     },
     {
-      "what": "install.sh, uninstall.sh(CLI link, plugin user scope 등록, 앱 복사, 선택 로그인 항목)",
-      "why": "계약 2절의 설치 단계.",
+      "what": "GUI(Electron 앱)를 걷어내고 화면을 terminal로 옮김: koguma board",
+      "why": "사용자의 결정(2026-12-18). 의존성 없이 ANSI로 직접 그린다.",
       "evidence": [
-        "scripts/install.sh:41",
-        "scripts/install.sh:52",
-        "scripts/install.sh:64"
+        "src/tui/",
+        "docs/contract.md"
       ]
     }
   ],
@@ -1355,13 +1339,23 @@
       "evidence": [
         "src/board.js:19"
       ]
+    },
+    {
+      "what": "화면이 있는 곳",
+      "proposal": "메뉴 막대의 숫자와 앱의 보드 창(FR-10, FR-31, NFR-21).",
+      "actual": "terminal 안의 보드 화면 koguma board와 koguma count. 메뉴 막대와 창은 없다. 모양은 olivvy-design이 아니라 다른 TUI를 참고했다.",
+      "evidence": [
+        "src/tui/render.js",
+        "src/tui/main.js",
+        "docs/contract.md"
+      ]
     }
   ],
   "open_questions": [
     {
       "id": "Q-01",
       "text": "보드 창 구성: Doing만 펼치고 나머지를 접을지, 4열 칸반을 유지할지.",
-      "current": "결정대로 W1: 최근 전환, 하다 만 task, 펼친 Doing 카드, 접은 Todo, Backlog, Done 3열, 아래 막대의 제안함, 덤프, 내려놓은 task."
+      "current": "terminal 보드 화면: 정리할 것(하다 만 task, 오래 내려놓은 task, 제안), BOARD(펼친 Doing, 한 줄씩의 Todo, Backlog, Parked, Done, Dump), TRAIL 세 패널."
     },
     {
       "id": "Q-02",
@@ -1411,7 +1405,7 @@
     {
       "id": "Q-11",
       "text": "VM의 저장 형식과 실시간 반영.",
-      "current": "이 Mac의 SQLite 파일 하나(board.db, WAL)와 local.db. 반영은 쓰기마다 meta.rev를 올리고 koguma watch(0.4초 간격)와 앱의 5초 polling으로 한다."
+      "current": "이 Mac의 SQLite 파일 하나(board.db, WAL)와 local.db. 반영은 쓰기마다 meta.rev를 올리고 보드 화면이 0.4초마다 rev를 보고 5초마다 다시 읽는 것으로 한다(koguma watch는 다른 도구용으로 남김)."
     },
     {
       "id": "Q-12",
@@ -1426,7 +1420,7 @@
     {
       "id": "Q-14",
       "text": "VM에 닿지 못할 때의 화면, 세션의 쓰기, 놓친 전환과 낡은 FOCUS.",
-      "current": "VM이 없다. 저장소가 잠기거나 깨지면 hook은 조용히 빠지고 hook.log에만 남기며, 앱은 마지막 내용을 두고 '닿지 못함'을 보인다. 쓰기를 모아 두었다 보내지 않는다."
+      "current": "VM이 없다. 저장소가 잠기거나 깨지면 hook은 조용히 빠지고 hook.log에만 남기며, 보드 화면은 마지막 내용을 두고 '닿지 못함'을 보인다. 쓰기를 모아 두었다 보내지 않는다."
     },
     {
       "id": "Q-15",
@@ -1669,8 +1663,8 @@
   "commands": [
     {
       "cmd": "koguma view",
-      "who": "app",
-      "does": "화면용 JSON. 앱이 읽는 유일한 것."
+      "who": "user",
+      "does": "화면용 JSON. 보드 화면이 읽는 것과 같은 내용."
     },
     {
       "cmd": "koguma show",
@@ -1961,6 +1955,11 @@
       "cmd": "koguma init",
       "who": "user",
       "does": "저장소를 만들고 설정의 첫 값을 넣는다(install.sh가 부름)."
+    },
+    {
+      "cmd": "koguma board",
+      "who": "user",
+      "does": "terminal 전체 화면의 보드(읽기 전용). q로 나감. --once는 한 장만 그려 낸다."
     }
   ],
   "settings": [

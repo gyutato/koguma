@@ -74,12 +74,12 @@ o.append('</nav>')
 o.append(h2('overview', '01', '한눈에'))
 o.append(p('koguma는 동시에 벌여 둔 일(에픽과 task)과 일 사이의 전환을 기록하는 로컬 보드입니다. Claude Code 세션에 붙어 평소에는 말없이 기록하고, 답이 필요할 때만 한 번 묻습니다. 구성요소는 다음과 같습니다.'))
 o.append(table(['구성요소', '위치', '하는 일', '누가 쓰는가'], [
-    ['<td class="nw"><b>CLI</b> <code>koguma</code></td>', '`bin/`, `src/`', '보드를 읽고 고치는 유일한 통로입니다. 저장소 층(`call(op, args)`)을 거쳐 SQLite 파일을 읽고 씁니다.', 'hook, 세션의 agent, 정리 대화, 사용자, 앱'],
+    ['<td class="nw"><b>CLI</b> <code>koguma</code></td>', '`bin/`, `src/`', '보드를 읽고 고치는 유일한 통로입니다. 저장소 층(`call(op, args)`)을 거쳐 SQLite 파일을 읽고 씁니다.', 'hook, 세션의 agent, 정리 대화, 사용자'],
     ['<td class="nw"><b>hook</b> 다섯</td>', '`plugin/hooks/`', '세션의 시작, 입력, 응답 끝을 받아 판정하고 agent에게 줄 문맥을 냅니다.', 'Claude Code가 부릅니다'],
     ['<td class="nw"><b>작업 세션 규칙</b></td>', '`plugin/rules/session.md`', '세션이 시작될 때 한 번 주입됩니다. 문맥을 받은 agent가 어떤 명령을 부르고 언제 묻는지를 정합니다.', '세션의 agent'],
     ['<td class="nw"><b>skill</b> <code>/koguma:sort</code></td>', '`plugin/skills/sort/`', '정리 대화입니다. 쌓인 것을 하나씩 고르게 하고, 보드가 비어 있으면 처음 채우기를 합니다.', '사용자가 엽니다'],
     ['<td class="nw"><b>요약 process</b></td>', '`src/hook/summarize.js`', '하다 만 채 떠난 task의 다음 행동을 세션 밖에서 `claude -p`로 요약해 적습니다.', 'Stop hook이 떼어 띄웁니다'],
-    ['<td class="nw"><b>앱</b></td>', '`app/`', 'macOS menu bar의 숫자와 읽기 전용 보드 창입니다. `koguma watch`와 `koguma view`만 씁니다.', '사용자'],
+    ['<td class="nw"><b>보드 화면</b> <code>koguma board</code></td>', '`src/tui/`', 'terminal 전체 화면에 보드를 보입니다. 읽기 전용이고 `q`로 나갑니다. 정리할 것의 수는 `koguma count`를 Claude Code statusline에 넣어 늘 보이게 합니다(연결 방법은 추후 안내).', '사용자'],
     ['<td class="nw"><b>저장소</b></td>', '`$KOGUMA_HOME`', '`board.db`(원본)와 `local.db`(이 Mac에만 두는 것).', 'CLI만 읽고 씁니다'],
 ]))
 o.append('<h3>입력 하나가 지나가는 길</h3>')
@@ -89,14 +89,15 @@ o.append('''<ol class="steps">
 <li><span class="px">3</span><span><b>hook이 문맥을 냅니다.</b><code>[koguma]</code>로 시작하는 사실과, 그 세션 id가 채워진 명령을 agent에게 넘깁니다. 사용자의 화면에는 아무것도 그리지 않습니다.</span></li>
 <li><span class="px">4</span><span><b>agent가 규칙대로 움직입니다.</b>대부분 조용히 <code>koguma</code> 명령 하나를 부르고 요청을 처리합니다. 다섯 경우에만 사용자에게 묻습니다.</span></li>
 <li><span class="px">5</span><span><b>응답이 끝나면 Stop hook이 돕니다.</b>세션이 응답을 마쳤음을 적고, 다음 행동이 낡은 하다 만 task가 있으면 요약 process를 띄웁니다.</span></li>
-<li><span class="px">6</span><span><b>앱이 따라옵니다.</b>원본이 바뀌면 <code>koguma watch</code>가 알리고 앱이 <code>koguma view</code>를 다시 읽습니다.</span></li>
+<li><span class="px">6</span><span><b>보드 화면이 따라옵니다.</b>원본이 바뀌면 띄워 둔 <code>koguma board</code>의 화면도 새 내용으로 바뀝니다.</span></li>
 </ol>''')
 
 # 02
 o.append(h2('flow', '02', '작업 흐름'))
 o.append(p('사용자가 직접 하는 일은 적습니다. 평소처럼 세션에서 일하고, 끝났을 때와 멈출 때 한마디 하고, 가끔 정리 대화를 엽니다.'))
 o.append(table(['언제', '사용자가 하는 것', '일어나는 일'], [
-    ['<td class="nw"><b>설치</b></td>', '`scripts/install.sh`를 돌리고, 열려 있던 세션을 다시 엽니다.', 'CLI link, 저장소, plugin(hook, 규칙, skill), 앱이 들어갑니다. hook은 세션이 시작될 때 붙으므로 설치 전에 열린 세션에는 붙지 않습니다.'],
+    ['<td class="nw"><b>설치</b></td>', '`scripts/install.sh`를 돌리고, 열려 있던 세션을 다시 엽니다.', 'CLI link, 저장소, plugin(hook, 규칙, skill)이 들어가고, 예전 설치가 남긴 앱이 있으면 치웁니다. hook은 세션이 시작될 때 붙으므로 설치 전에 열린 세션에는 붙지 않습니다.'],
+    ['<td class="nw"><b>보드 보기</b></td>', '`koguma board`를 엽니다. 다 보면 `q`로 나갑니다.', 'terminal 전체 화면에 보드를 보입니다. 읽기 전용이라 고치는 것은 정리 대화와 CLI로 합니다.'],
     ['<td class="nw"><b>처음 채우기</b></td>', '`/koguma:sort`를 엽니다. 후보를 번호로 고르고, 고른 것마다 끝났다고 말할 조건을 한 줄 말합니다.', '최근 14일의 세션에서 에픽 후보를 뽑아 보여 주고, 고른 것을 에픽과 첫 task로 만듭니다.'],
     ['<td class="nw"><b>일 시작</b></td>', '그 일의 세션에서 평소처럼 입력합니다.', '첫 입력을 보드와 대조해 맞는 task에 조용히 연결합니다. 후보가 여럿이면 번호로 한 번 묻습니다.'],
     ['<td class="nw"><b>다른 일로 넘어감</b></td>', '다른 세션에서 입력합니다.', '전환을 기록합니다. 넘어온 이유가 입력에서 읽히면 조용히 적고, 읽히지 않으면 답변 끝에 한 번 묻습니다. 떠나온 task는 일하는 세션이 없으면 "하다 맒"이 됩니다.'],
@@ -249,11 +250,12 @@ o.append(ul([
 ]))
 
 READ = [
+    ('', '`koguma board`', '보드를 terminal 전체 화면으로 봅니다. 읽기 전용이고 `q`로 나갑니다.'),
     ('show', '`koguma show`', '보드 전체를 글로 봅니다. 지금 하는 일, 최근 전환, 하다 만 task와 돌아가는 명령, 칸별 에픽.'),
-    ('count', '`koguma count`', '정리할 것의 수 한 줄. 하다 만 task, 제안, 오래 내려놓은 task를 셉니다.'),
+    ('count', '`koguma count`', '정리할 것의 수 한 줄. 하다 만 task, 제안, 오래 내려놓은 task를 셉니다. Claude Code statusline에 넣어 늘 보이게 합니다(연결 방법은 추후 안내).'),
     ('trail', '`koguma trail [--limit 10]`', '최근 전환과 이유.'),
     ('where', '`koguma where T`', '그 task로 돌아가는 방법과 다음 행동. 같은 Mac의 세션이면 `cd ... && claude --resume ...` 명령을 줍니다.'),
-    ('view', '`koguma view`', '화면용 JSON. 앱이 읽는 유일한 것입니다.'),
+    ('view', '`koguma view`', '화면용 JSON. 보드 전체가 들어 있고, 정리 대화가 시작할 때 읽습니다.'),
     ('watch', '`koguma watch`', '원본이 바뀔 때마다 `{"rev":123}` 한 줄을 냅니다. 끝나지 않습니다.'),
 ]
 SESSION = [

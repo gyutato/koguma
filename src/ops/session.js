@@ -208,7 +208,7 @@ function closeEpicBySession(ctx, args) {
     : db.prepare('SELECT task_id FROM task_session WHERE session_id = ? ORDER BY last_at DESC LIMIT 1').get(s.id)?.task_id;
   if (!taskId) throw new KogumaError('not_bound', '이 세션이 작업한 task가 없습니다.');
   const t = getTask(db, taskId);
-  // 세션은 task를 버리지 못한다(권한 표). 남은 task를 함께 버리게 되는 닫기는 정리 대화나 앱에서 한다.
+  // 세션은 task를 버리지 못한다(권한 표). 남은 task를 함께 버리게 되는 닫기는 정리 대화에서 한다.
   if (!epicAllClosed(db, t.epic_id)) {
     throw new KogumaError('not_allowed', '다 쪼갠 에픽의 task가 모두 닫혔을 때만 세션이 에픽을 끝냅니다.');
   }

@@ -2,7 +2,7 @@
 
 koguma는 동시에 벌여 둔 일(에픽과 task)과 일 사이의 전환을 기록하는 로컬 보드입니다.
 Claude Code 세션에 붙어 평소에는 말없이 기록하고, 넘어온 이유가 읽히지 않을 때와 보드에 없는 새 일로 뛰어들 때만 한 번 묻습니다.
-보드는 macOS menu bar의 앱과 `koguma` CLI로 봅니다. 데이터는 이 Mac에만 있습니다.
+보드는 `koguma board`(terminal 전체 화면, 읽기 전용, `q`로 나감)와 `koguma` CLI로 봅니다. 정리할 것의 수는 `koguma count`를 Claude Code statusline에 넣어 늘 보이게 합니다(연결 방법은 추후 안내). 데이터는 이 Mac에만 있습니다.
 
 ## 설치
 
@@ -11,7 +11,6 @@ Claude Code 세션에 붙어 평소에는 말없이 기록하고, 넘어온 이�
 ```sh
 scripts/install.sh --dry-run      # 무엇을 할지 보여 주기만 합니다
 scripts/install.sh                # 설치
-scripts/install.sh --login-item   # 설치하고 로그인할 때 앱을 띄웁니다
 ```
 
 설치는 다음을 합니다.
@@ -19,9 +18,9 @@ scripts/install.sh --login-item   # 설치하고 로그인할 때 앱을 띄웁�
 1. `~/.local/bin/koguma`를 이 저장소의 `bin/koguma.js`로 link합니다. `~/.local/bin`이 PATH에 없으면 알려 줍니다.
 2. `koguma init`으로 저장소를 만듭니다.
 3. `plugin/` 폴더를 local marketplace로 더하고 plugin `koguma@koguma`를 user scope로 설치합니다(`claude plugin marketplace add`, `claude plugin install`). hook과 작업 세션 규칙, `/koguma:sort`가 함께 들어갑니다.
-4. 앱 빌드 결과(`app/dist/koguma-darwin-<arch>/koguma.app`)가 있으면 `~/Applications/koguma.app`으로 복사하고 띄웁니다. 없으면 건너뛰고 빌드 방법(`cd app && npm install && npm run build`)을 알려 줍니다.
+4. 예전 설치가 남긴 앱이 있으면 치웁니다. `~/Applications/koguma.app`에서 도는 process를 끝내고, `~/Applications/koguma.app`과 그 profile 폴더 `~/Library/Application Support/koguma-app`, 로그인 항목 `koguma`를 지웁니다. 있을 때만 하고, 치운 것을 한 줄씩 알려 줍니다.
 
-설치한 뒤에는 열려 있던 Claude Code 세션을 다시 열어야 hook이 붙습니다. default permission mode를 쓴다면 `Bash(koguma *)`를 허용해 두면 기록할 때마다 확인을 묻지 않습니다.
+설치한 뒤에는 열려 있던 Claude Code 세션을 다시 열어야 hook이 붙습니다. 보드는 `koguma board`로 봅니다. default permission mode를 쓴다면 `Bash(koguma *)`를 허용해 두면 기록할 때마다 확인을 묻지 않습니다.
 
 plugin은 설치할 때 복사본이 만들어집니다. `plugin/` 아래를 고쳤으면 `scripts/install.sh`를 다시 돌리거나 `claude plugin update koguma@koguma`를 부릅니다.
 
@@ -32,7 +31,7 @@ scripts/uninstall.sh --dry-run
 scripts/uninstall.sh
 ```
 
-로그인 항목, 앱, plugin과 marketplace, `~/.local/bin/koguma` link(이 저장소를 가리킬 때만)를 지웁니다. 데이터는 지우지 않고 위치만 알려 줍니다.
+plugin과 marketplace, `~/.local/bin/koguma` link(이 저장소를 가리킬 때만)를 지우고, 예전 설치가 남긴 앱이 있으면 설치 때처럼 치웁니다. 데이터는 지우지 않고 위치만 알려 줍니다.
 
 ## 데이터 위치
 
@@ -44,19 +43,18 @@ scripts/uninstall.sh
 | `$KOGUMA_HOME/hook.log` | hook과 요약이 실패한 기록. 512KB를 넘으면 `hook.log.old`로 넘깁니다. |
 | `$KOGUMA_HOME/summarize/` | 요약용 `claude -p`가 도는 빈 폴더. |
 
-앱의 Electron profile은 `~/Library/Application Support/koguma-app`에 따로 있습니다.
-
 ## 명령 요약
 
 보기:
 
 | 명령 | 하는 일 |
 |---|---|
+| `koguma board` | 보드를 terminal 전체 화면으로 봅니다. 읽기 전용이고 `q`로 나갑니다. |
 | `koguma show` | 보드 전체를 글로 봅니다(지금 하는 일, 최근 전환, 하다 만 task와 돌아가는 명령, 칸별 에픽). |
-| `koguma count` | 정리할 것의 수. |
+| `koguma count` | 정리할 것의 수. Claude Code statusline에 넣어 늘 보이게 합니다(연결 방법은 추후 안내). |
 | `koguma trail` | 최근 전환과 이유. |
 | `koguma where T` | task로 돌아가는 방법과 다음 행동. |
-| `koguma view` | 앱이 읽는 JSON. |
+| `koguma view` | 화면용 JSON. 보드 전체가 들어 있습니다. |
 
 정리할 때(사용자, 또는 `/koguma:sort`):
 
@@ -117,7 +115,7 @@ KOGUMA_HOME=/tmp/kg claude --plugin-dir plugin        # 설치하지 않고 plug
 |---|---|
 | `bin/`, `src/` | CLI와 op. 의존성 없이 `node:sqlite`를 씁니다. |
 | `src/hook/` | hook 진입(`main.js`), 판정을 문맥으로 바꾸는 `render.js`, 다음 행동 요약(`summarize.js`). |
+| `src/tui/` | `koguma board`의 terminal 화면. |
 | `plugin/` | Claude Code plugin(`.claude-plugin/`, `hooks/`, `rules/session.md`, `skills/sort/`). |
-| `app/` | Electron 앱. `npm run build`로 `app/dist/`에 `.app`을 만듭니다. |
-| `scripts/` | 설치와 제거. |
+| `scripts/` | 설치와 제거. `old-app.sh`는 둘이 함께 쓰는 예전 앱 치우기입니다. |
 | `docs/contract.md` | 모듈 사이의 계약. |

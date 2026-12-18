@@ -36,10 +36,11 @@ export async function main(argv) {
     process.exit(0);
   }
   if (first === 'watch') return watch();
+  if (first === 'board') return (await import('./tui/main.js')).run(parse(argv.slice(1)));
   try {
     const reg = await ops();
     if (!first || first === 'help' || first === '--help') {
-      console.log('koguma: ' + Object.keys(reg).sort().join(', ') + ', hook session-start|prompt|stop|interrupt|session-end|summarize, watch');
+      console.log('koguma: ' + Object.keys(reg).sort().join(', ') + ', hook session-start|prompt|stop|interrupt|session-end|summarize, watch, board');
       return;
     }
     let name, rest;

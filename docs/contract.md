@@ -9,10 +9,10 @@
 
 사용자가 승인한 순서: 실험, **MVP**, 일주일 사용 뒤 나머지 P1.
 
-넣는 것: 저장소, CLI, hook, skill, 메뉴 막대의 숫자, 읽기 전용 보드 창, 정리 대화의 최소형.
+넣는 것: 저장소, CLI, hook, skill, 숫자(`koguma count`, 보드 화면의 머리 줄. 늘 보이는 자리는 아직 없다), 읽기 전용 보드 화면(`koguma board`), 정리 대화의 최소형.
 
 빼는 것(만들지 않는다. 자리는 남긴다):
-- 앱에서의 편집(FR-11). 보드 창은 읽기만 한다.
+- 보드 화면에서의 편집(FR-11). `koguma board`는 읽기만 한다.
 - 정리 권유(FR-41). 정리 대화는 사용자가 명령으로 연다.
 - 왕복 판정(FR-22의 뒷부분, `debounce_min`). 전환은 곧바로 기록하고 지우지 않는다.
 - 틀린 연결을 되돌리는 절차(FR-58). `prev_next`와 `bind_from_state`는 저장만 한다.
@@ -43,8 +43,8 @@ koguma/
   src/ops/claude.js       session.continue, task.autonext, summary.targets, local.hook, local.cleared [C]
   plugin/                 Claude Code plugin 한 벌: hooks/hooks.json, rules/session.md(작업 세션용 규칙,
                           SessionStart hook이 싣는다), skills/sort(/koguma:sort, 정리 대화와 처음 채우기)   [C]
-  scripts/install.sh      CLI link, plugin 등록(user scope), 앱 설치. uninstall.sh                    [C]
-  app/                    Electron 앱(tray, 보드 창). 자기 package.json                 [B]
+  scripts/install.sh      CLI link, plugin 등록(user scope). uninstall.sh                               [C]
+  src/tui/                보드 화면(`koguma board`). 6.1절                              [B]
   test/                   node:test. 파일 이름은 주인의 모듈 이름을 따른다
   docs/                   contract.md, proposal/                                       [coordinator]
 ```
@@ -68,7 +68,7 @@ koguma/
 
 ### 3.2 형식 (Q-11의 답)
 
-SQLite 파일 하나(WAL). 이유: hook, CLI, 앱이 동시에 읽고 쓰며 "직전에 활성이던 곳"(FOCUS)을 읽고 고치는 일이 한 transaction이어야 한다. 파일 여러 개로는 이 원자성을 얻기 어렵다. 실시간 반영은 쓰기 transaction마다 `meta.rev`를 올리고, `koguma watch`가 변화를 한 줄씩 내보내는 것으로 한다(6.4).
+SQLite 파일 하나(WAL). 이유: hook, CLI, 보드 화면이 동시에 읽고 쓰며 "직전에 활성이던 곳"(FOCUS)을 읽고 고치는 일이 한 transaction이어야 한다. 파일 여러 개로는 이 원자성을 얻기 어렵다. 실시간 반영은 쓰기 transaction마다 `meta.rev`를 올리고, `koguma watch`가 변화를 한 줄씩 내보내는 것으로 한다(6.4).
 
 시각은 모두 UTC ISO 8601 문자열(`2026-12-16T06:30:00.000Z`)이다. id는 정수이고, 사람과 agent에게는 접두어를 붙여 보인다: 프로젝트 `p3`, 에픽 `e3`, task `t12`, 제안 `r4`, 덤프 `d2`, 전환 `s9`. CLI는 `t12`와 `12`를 모두 받는다. 세션 id는 Claude Code가 준 문자열 그대로다.
 
@@ -86,7 +86,7 @@ SQLite 파일 하나(WAL). 이유: hook, CLI, 앱이 동시에 읽고 쓰며 "�
 
 ## 4. 저장소 층
 
-앱, CLI, hook은 `src/client.js`의 `call(op, args)` 하나만 부른다. `op`는 문자열(`"session.bind"`), `args`와 결과는 JSON으로 옮길 수 있는 객체다. 지금의 구현은 같은 process 안에서 `src/ops/*.js`를 부른다. 나중에 원본을 VM으로 옮기면 `call`이 같은 op와 args를 VM으로 보내게 바꾼다. 그래서:
+보드 화면, CLI, hook은 `src/client.js`의 `call(op, args)` 하나만 부른다. `op`는 문자열(`"session.bind"`), `args`와 결과는 JSON으로 옮길 수 있는 객체다. 지금의 구현은 같은 process 안에서 `src/ops/*.js`를 부른다. 나중에 원본을 VM으로 옮기면 `call`이 같은 op와 args를 VM으로 보내게 바꾼다. 그래서:
 
 - op는 args만 보고 일한다. 환경 변수, 현재 폴더, 파일 시스템을 op 안에서 읽지 않는다(예외: `seed.candidates`와 `where`의 로컬 조회, `local.db`. 이것들은 `local: true`로 표시하며 언제나 부른 머신에서 돈다).
 - op 하나가 transaction 하나다. `src/db.js`의 `tx(fn)` 안에서 일하고, 쓰기를 했으면 `tx`가 `rev`를 올린다.
@@ -113,7 +113,7 @@ op 등록: `src/ops/*.js`는 `export const ops = { "task.done": { run(ctx, args)
 
 | 명령 | 결과 |
 |---|---|
-| `koguma view` | 화면용 JSON (6절). 앱이 읽는 유일한 것이다. |
+| `koguma view` | 화면용 JSON (6절). 보드 화면이 읽는 유일한 것이다. |
 | `koguma show` | 보드 전체를 사람이 읽는 텍스트로. |
 | `koguma trail [--limit 10]` | 최근 전환. |
 | `koguma count` | `정리할 것 5 (하다 만 task 3, 제안 2, 오래 내려놓음 0)`. `--json`이면 `view.n`과 같다. |
@@ -176,7 +176,7 @@ op 등록: `src/ops/*.js`는 `export const ops = { "task.done": { run(ctx, args)
 
 ## 6. 화면용 JSON (`koguma view`)
 
-앱(tray와 보드 창)은 이것만 읽는다. 필드를 더하는 것은 되지만 이름을 바꾸거나 빼려면 이 문서를 먼저 고친다.
+보드 화면(`koguma board`, 6.1절)은 이것만 읽는다. 필드를 더하는 것은 되지만 이름을 바꾸거나 빼려면 이 문서를 먼저 고친다.
 
 ```jsonc
 {
@@ -189,7 +189,7 @@ op 등록: `src/ops/*.js`는 `export const ops = { "task.done": { run(ctx, args)
            "epic_id": "e3", "task_id": "t7", "session_id": "...", "since": "..." },
   // now.kind가 task가 아닐 때 마지막으로 보드 위에 있던 task. 없으면 null
   "last_board_task": { "task_id": "t7", "project": "qua", "epic": "...", "task": "..." },
-  "trail": [   // 최근 것부터. 보드 창은 앞의 몇 건만 보인다
+  "trail": [   // 최근 것부터. 보드 화면은 앞의 몇 건만 보인다
     { "id": "s9", "at": "...", "kind": "switch|return|start",
       "from": { "kind": "task|unassigned|off_board", "project": "..", "epic": "..", "task": ".." } /* start면 null */,
       "to":   { "kind": "...", "project": "..", "epic": "..", "task": "..", "label": "보드 밖일 때 제안의 글" },
@@ -221,7 +221,18 @@ op 등록: `src/ops/*.js`는 `export const ops = { "task.done": { run(ctx, args)
 ```
 
 - `n.total = n.open + n.proposals + n.stale_park`. `n.unassigned`는 `n.proposals` 안에 들어 있는 수다. N을 세는 코드는 `src/board.js`의 `countN` 하나뿐이다(NFR-16).
-- `koguma watch`가 줄을 내면 앱은 `koguma view`를 다시 읽는다. 앱은 `watch`가 죽으면 다시 띄우고, 5초마다 한 번은 `view`를 읽어 안전망으로 삼는다. `koguma`를 실행할 수 없거나 오류를 내면 마지막으로 읽은 내용을 그대로 두고 "닿지 못함" 표시를 한다(NFR-12).
+- `koguma board`는 400ms마다 rev를 보고 바뀌었으면 `view`를 다시 읽는다. 5초마다 한 번은 바뀌지 않았어도 읽어 안전망으로 삼는다. 읽지 못하면 마지막으로 읽은 내용을 그대로 두고 "닿지 못함" 표시를 한다(NFR-12). `koguma watch`는 다른 도구가 변화를 따라갈 때 쓰도록 남긴다.
+
+### 6.1 보드 화면 (`koguma board`, `src/tui/`)
+
+terminal 전체 화면으로 보드를 본다. 읽기 전용이다. 의존성 없이 ANSI와 raw 입력으로 직접 그린다.
+
+- `src/tui/render.js`의 `render(view, ui)`는 순수 함수다: 화면용 JSON과 화면 크기를 받아 정확히 cols칸인 글 rows줄을 낸다. 한글은 두 칸으로 센다(`src/tui/text.js`).
+- 패널 셋: 정리할 것(하다 만 task, 오래 내려놓은 task, 제안 순), BOARD(Doing의 에픽과 task, Todo, Backlog, Parked, Dump, Done), TRAIL. 폭이 100칸 이상이면 BOARD가 왼쪽, 나머지가 오른쪽이다. 그보다 좁으면 위아래로 쌓고 BOARD와 TRAIL을 `t`로 바꿔 본다.
+- 머리 두 줄: N과 그 내역, 갱신 상태(LIVE, rev, 바뀐 직후의 "갱신됨", 닿지 못함), 사용자가 마지막으로 입력한 곳.
+- 키: `tab`/`shift+tab` 패널, `↑↓`/`j k` 이동, `PgUp PgDn`/`space`, `g G`, `c` 선택한 하다 만 task의 돌아갈 명령 복사(pbcopy), `t`, `r` 새로 읽기, `q`/`Ctrl+C` 나가기. 정리할 것의 선택은 순서가 아니라 항목을 따라간다. 글 안의 제어문자는 빈칸으로 바꿔 그린다.
+- `--once`는 한 장을 그려 내고 끝낸다(`--cols`, `--rows`, `--no-color`). tty가 아니어도 같다.
+
 
 ## 7. hook의 판정
 
@@ -418,3 +429,4 @@ SessionStart에서 차례로 본다. 맞으면 `hook.prompt`에 `spawned: true`(
   - `session bind --tidy`가 세션을 그대로 두는 조건: 지금 연결되어 있거나 **task를 작업한 적이 있는**(`task_session`에 행이 있는) user 세션.
   - `hook.prompt`의 `sort: true`: 정리 대화를 여는 입력은 도착으로 치지 않는다(skip).
   - user가 아닌 세션(spawned 등)도 입력 때 `responding = 1`이 된다(띄운 세션이 응답하는 동안 일하는 중으로 센다).
+- 2026-12-18 GUI를 걷어내고 TUI로 옮김: Electron 앱(`app/`)을 지우고 보드 화면은 `koguma board`(6.1절)가 된다. 저장소 층, hook, plugin은 그대로다. 이 문서의 앞선 변경 기록에 나오는 앱 이야기는 그때의 사실로 남긴다.

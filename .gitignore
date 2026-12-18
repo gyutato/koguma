@@ -1,5 +1,3 @@
 node_modules/
-app/dist/
-app/out/
 *.log
 .DS_Store

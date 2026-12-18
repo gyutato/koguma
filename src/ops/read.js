@@ -1,5 +1,5 @@
 // 읽기 op: view, show, trail, count, where. 기준: docs/contract.md 5.1절, 6절.
-// view는 앱이 읽는 유일한 것이므로 필드의 이름과 모양을 계약 6절과 똑같이 둔다.
+// view는 보드 화면이 읽는 유일한 것이므로 필드의 이름과 모양을 계약 6절과 똑같이 둔다.
 import { KogumaError, minutesBetween, rev } from '../db.js';
 import { countN, fmtId, getTask, parseId, placeInfo, returnInfo, sessionsOfTask, staleBefore } from '../board.js';
 

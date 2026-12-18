@@ -1,5 +1,5 @@
 #!/bin/bash
-# koguma 제거: 로그인 항목, 메뉴 막대 앱, Claude Code plugin과 marketplace, CLI link.
+# koguma 제거: 예전 설치가 남긴 앱, Claude Code plugin과 marketplace, CLI link.
 # 보드의 데이터(KOGUMA_HOME)는 지우지 않는다. 지우려면 마지막에 출력되는 폴더를 직접 지운다.
 # 사용: scripts/uninstall.sh [--dry-run]
 set -euo pipefail
@@ -15,7 +15,6 @@ for a in "$@"; do
 done
 
 LINK="$HOME/.local/bin/koguma"
-APP_DEST="$HOME/Applications/koguma.app"
 
 run() {
   if [ "$DRY" = 1 ]; then printf '  + %s\n' "$*"; else "$@" || true; fi
@@ -24,10 +23,9 @@ step() { printf '\n%s\n' "$*"; }
 
 [ "$DRY" = 1 ] && echo "(--dry-run: 아무것도 바꾸지 않고 할 일만 보입니다)"
 
-step "1. 로그인 항목과 메뉴 막대 앱"
-run osascript -e 'tell application "System Events" to delete (every login item whose name is "koguma")'
-run osascript -e 'if application "koguma" is running then tell application "koguma" to quit'
-if [ -d "$APP_DEST" ]; then run rm -rf "$APP_DEST"; else echo "  $APP_DEST 없음"; fi
+step "1. 예전 설치가 남긴 앱"
+. "$REPO/scripts/old-app.sh"
+remove_old_app
 
 step "2. Claude Code plugin과 marketplace"
 if claude plugin list --json 2>/dev/null | grep -q '"id": "koguma@koguma"'; then

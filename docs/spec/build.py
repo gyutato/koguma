@@ -81,7 +81,7 @@ o.append('</nav>')
 
 # 01
 o.append(h2('summary', '01', '요약'))
-o.append('<p>세션에 입력할 때마다 hook이 그 세션을 보드의 task와 맞춰 보고 전환을 기록합니다. 사용자에게 닿는 곳은 메뉴 막대의 숫자, 세션의 agent가 답이 필요할 때만 하는 질문, 읽기 전용 보드 창 셋입니다. 편집은 정리 대화(<code>/koguma:sort</code>)와 CLI로 합니다.</p>')
+o.append('<p>세션에 입력할 때마다 hook이 그 세션을 보드의 task와 맞춰 보고 전환을 기록합니다. 사용자에게 닿는 곳은 늘 보이는 숫자, 세션의 agent가 답이 필요할 때만 하는 질문, 읽기 전용 보드 화면(<code>koguma board</code>) 셋입니다. 화면은 모두 terminal 안에 있습니다(2026-12-18에 Electron 앱을 걷어내고 TUI로 옮겼습니다). 편집은 정리 대화(<code>/koguma:sort</code>)와 CLI로 합니다.</p>')
 o.append('<div class="tiles">')
 for k, sub in [('done', '제안서대로 동작'), ('partial', '일부만 됨'), ('differs', '되지만 제안서와 다름'), ('not_built', 'MVP에서 뺐거나 P2'), ('unverified', '코드로 판정 못 함')]:
     o.append(f'<div class="tile"><div class="n">{cnt[k]}</div><div class="l">{ST[k][0]}</div><div class="s">{sub}</div></div>')
@@ -91,13 +91,13 @@ o.append('''<h3>MVP에 넣은 것</h3>
 <ul><li>저장소(SQLite 파일 하나)와 그 앞의 저장소 층, CLI <code>koguma</code></li>
 <li>Claude Code plugin: hook 다섯, 작업 세션용 규칙, 정리 대화 <code>/koguma:sort</code>(처음 채우기 포함)</li>
 <li>하다 만 task의 다음 행동을 세션 밖에서 요약해 적는 process</li>
-<li>메뉴 막대 앱: 숫자와 읽기 전용 보드 창</li></ul>
+<li>보드 화면 <code>koguma board</code>: terminal 전체 화면, 읽기 전용</li></ul>
 <h3>MVP에서 뺀 것</h3>
-<ul><li>앱에서의 편집, 틀린 연결 되돌리기</li><li>정리 권유와 쪼개기 권유, 왕복 판정</li><li>보관 기간이 지난 행 지우기(전환 기록의 건수 제한만 있음)</li><li>VM을 원본으로 두기, P2 전부(영수증, 신규 착수 잠금 등)</li></ul>''')
+<ul><li>보드 화면에서의 편집, 틀린 연결 되돌리기</li><li>숫자를 Claude Code statusline에 넣기(<code>koguma count</code>는 있고 연결은 아직입니다)</li><li>정리 권유와 쪼개기 권유, 왕복 판정</li><li>보관 기간이 지난 행 지우기(전환 기록의 건수 제한만 있음)</li><li>VM을 원본으로 두기, P2 전부(영수증, 신규 착수 잠금 등)</li></ul>''')
 
 # 02
 o.append(h2('parts', '02', '구성'))
-o.append('''<figure><div class="scroll"><svg viewBox="0 0 1040 330" role="img" aria-label="구성도: Claude Code 세션의 hook과 agent, 정리 대화가 koguma CLI를 부르고, CLI는 저장소 층을 거쳐 board.db와 local.db를 읽고 쓴다. 메뉴 막대 앱은 koguma watch로 변화를 알고 koguma view로 화면용 JSON을 읽는다. 요약 process는 hook이 떼어 띄우며 claude -p로 다음 행동을 요약해 적는다.">
+o.append('''<figure><div class="scroll"><svg viewBox="0 0 1040 330" role="img" aria-label="구성도: Claude Code 세션의 hook과 agent, 정리 대화가 koguma CLI를 부르고, CLI는 저장소 층을 거쳐 board.db와 local.db를 읽고 쓴다. 보드 화면 koguma board는 rev를 보고 바뀌면 화면용 JSON을 다시 읽는다. 요약 process는 hook이 떼어 띄우며 claude -p로 다음 행동을 요약해 적는다.">
 <rect x="10" y="20" width="270" height="290" class="nd"/><text x="24" y="42" class="pxs">CLAUDE CODE SESSION</text>
 <rect x="26" y="58" width="238" height="64" class="nd"/><text x="38" y="80" class="b">hook 다섯</text><text x="38" y="100">입력, 응답 끝, Esc, 세션 시작과 끝</text>
 <rect x="26" y="134" width="238" height="64" class="nd"/><text x="38" y="156" class="b">agent + 작업 세션용 규칙</text><text x="38" y="176">연결, 사유, 끝내기, 내려놓기</text>
@@ -105,13 +105,13 @@ o.append('''<figure><div class="scroll"><svg viewBox="0 0 1040 330" role="img" a
 <rect x="380" y="96" width="220" height="140" class="nd-i"/><text x="394" y="120" class="pxs inv">KOGUMA CLI</text><text x="394" y="146" class="inv b">저장소 층 call(op, args)</text><text x="394" y="168" class="inv">op 하나 = transaction 하나</text><text x="394" y="188" class="inv">쓰기마다 rev가 오른다</text><text x="394" y="216" class="inv m">src/client.js, src/ops/*.js</text>
 <rect x="700" y="20" width="320" height="76" class="nd"/><text x="714" y="42" class="pxs">BOARD.DB</text><text x="714" y="64" class="b">원본</text><text x="714" y="84">에픽, task, 전환, 제안, 세션, 설정</text>
 <rect x="700" y="108" width="320" height="76" class="nd"/><text x="714" y="130" class="pxs">LOCAL.DB</text><text x="714" y="152" class="b">이 머신에만 두는 것</text><text x="714" y="172">작업 폴더, transcript 경로, hook 상태</text>
-<rect x="700" y="226" width="320" height="84" class="nd"/><text x="714" y="248" class="pxs">KOGUMA.APP</text><text x="714" y="270" class="b">메뉴 막대 숫자 + 읽기 전용 보드 창</text><text x="714" y="290">koguma watch로 알고 koguma view로 읽는다</text>
+<rect x="700" y="226" width="320" height="84" class="nd"/><text x="714" y="248" class="pxs">KOGUMA BOARD</text><text x="714" y="270" class="b">terminal 보드 화면 (읽기 전용)</text><text x="714" y="290">rev를 보고 바뀌면 view를 다시 읽는다</text>
 <rect x="380" y="262" width="220" height="48" class="nd"/><text x="394" y="282" class="b">요약 process</text><text x="394" y="300">claude -p, 세션과 떨어져 돈다</text>
 <polyline points="264,90 330,90 330,140 380,140" class="ln"/><polyline points="264,166 380,166" class="ln"/><polyline points="264,242 330,242 330,196 380,196" class="ln"/>
 <polyline points="600,130 650,130 650,58 700,58" class="ln"/><polyline points="600,156 700,146" class="ln"/>
 <polyline points="700,268 650,268 650,200 600,200" class="ln"/>
 <polyline points="490,262 490,236" class="lnd"/>
-</svg></div><figcaption>실선은 호출, 점선은 hook이 응답 끝에 떼어 띄우는 process입니다. 앱과 hook과 agent는 모두 CLI만 거치며, 저장 파일을 직접 열지 않습니다.</figcaption></figure>''')
+</svg></div><figcaption>실선은 호출, 점선은 hook이 응답 끝에 떼어 띄우는 process입니다. 보드 화면과 hook과 agent는 모두 저장소 층만 거치며, 저장 파일을 직접 다루지 않습니다.</figcaption></figure>''')
 o.append(table(['부분', '하는 일', '위치'], [
     ['<b>저장소 층</b>', '<code>call(op, args)</code> 하나. op마다 transaction 하나로 돌고, 쓰는 op는 <code>rev</code>를 올립니다. op를 부르기 전에 멈춘 task를 하다 맒으로 바꿉니다.', '<td class="id">src/client.js<br>src/ops/*.js</td>'],
     ['<b>CLI</b>', '<code>koguma &lt;명령&gt;</code>. 글 또는 <code>--json</code>. <code>koguma watch</code>는 원본이 바뀔 때마다 <code>{"rev":N}</code> 한 줄을 냅니다(400ms polling).', '<td class="id">bin/koguma.js<br>src/cli.js</td>'],
@@ -119,7 +119,7 @@ o.append(table(['부분', '하는 일', '위치'], [
     ['<b>작업 세션용 규칙</b>', 'SessionStart hook이 세션마다 한 번 싣는 글. agent가 언제 연결하고, 언제 묻고, 언제 말하지 않는지를 정합니다.', '<td class="id">plugin/rules/session.md</td>'],
     ['<b>정리 대화</b>', '사용자가 <code>/koguma:sort</code>로 여는 skill. 쌓인 것을 하나씩 번호로 처리하고, 보드가 비어 있으면 처음 채우기를 합니다.', '<td class="id">plugin/skills/sort/</td>'],
     ['<b>요약 process</b>', '하다 맒이 된 task의 다음 행동이 낡았으면 응답 끝에 <code>claude -p</code>로 요약해 적습니다. 세션의 응답 시간과 비용에는 더해지지 않습니다.', '<td class="id">src/hook/summarize.js</td>'],
-    ['<b>메뉴 막대 앱</b>', 'Electron. tray에 숫자, 누르면 내역과 "Open board". 창은 읽기 전용입니다.', '<td class="id">app/</td>'],
+    ['<b>보드 화면</b>', '<code>koguma board</code>. terminal 전체 화면, 읽기 전용. 의존성 없이 ANSI로 직접 그립니다.', '<td class="id">src/tui/</td>'],
 ]))
 
 # 03
@@ -128,7 +128,6 @@ o.append(table(['파일', '내용', '비고'], [
     ['<td class="id">~/Library/Application Support/koguma/board.db</td>', '원본. SQLite(WAL).', '<code>KOGUMA_HOME</code>으로 폴더를 바꿉니다.'],
     ['<td class="id">…/koguma/local.db</td>', '작업 폴더, transcript 경로, hook의 세션 상태, 마지막 응답 글.', '원본과 <code>export</code>에 가지 않습니다.'],
     ['<td class="id">…/koguma/hook.log</td>', 'hook이 실패했을 때의 기록.', ''],
-    ['<td class="id">~/Library/Application Support/koguma-app/</td>', '앱(Electron)의 profile 폴더.', '저장소 폴더와 이름이 겹치지 않게 따로 둡니다.'],
 ]))
 o.append('<p>id는 종류마다 접두어를 붙여 씁니다: <code>p</code> 프로젝트, <code>e</code> 에픽, <code>t</code> task, <code>r</code> 제안, <code>d</code> 덤프, <code>s</code> 전환. 글자 수는 제목 60, 다음 행동과 계기 80, 이유와 사유 60, 에픽의 목적 160에서 자릅니다.</p>')
 o.append('<h3>표와 열</h3>')
@@ -191,7 +190,7 @@ o.append('''<h3>일하는 중과 하다 맒</h3>
 <ul>
 <li><b>일하는 중인 세션</b>: 응답을 만드는 중이거나(마지막 입력에서 두 시간 안), 응답을 마친 지 <code>wait_grace_min</code>(10분) 안인 세션입니다.</li>
 <li>떠나올 때 그 세션이 일하는 중이면 떠나온 task를 하는 중으로 남깁니다(agent에게 맡겨 두고 옮긴 것으로 봅니다).</li>
-<li>그 세션이 일하는 중이 아니게 되면 그 task는 하다 맒이 됩니다. 떠난 시각은 그 세션이 마지막으로 응답을 마친 때입니다. 저장소 층이 op마다 먼저 살피므로, 입력이 없는 동안에도 앱의 5초 polling으로 숫자가 오릅니다.</li>
+<li>그 세션이 일하는 중이 아니게 되면 그 task는 하다 맒이 됩니다. 떠난 시각은 그 세션이 마지막으로 응답을 마친 때입니다. 저장소 층이 op마다 먼저 살피므로, 입력이 없는 동안에도 보드 화면의 5초 polling이나 <code>koguma count</code>로 숫자가 오릅니다.</li>
 <li>FOCUS인 task는 얼마나 오래 쉬어도(긴 공백 전까지) 하는 중입니다.</li>
 </ul>
 <h3>정리할 것 N</h3>
@@ -237,27 +236,26 @@ o.append('''<h3>다음 행동</h3>
 o.append(table(['누가', '할 수 있는 것'], [
     ['작업 세션의 agent', '자기 세션의 연결, 전환 사유, 다음 행동, 자기 task의 완료와 내려놓기, 제안 넣기, 자기가 낸 제안의 채택(사용자가 "지금 한다"고 답했을 때), 마지막 task 뒤의 에픽 완료'],
     ['정리 대화, 사용자(CLI)', '프로젝트, 에픽, task의 추가, 수정, 이동, 상태 바꾸기, 제안의 채택과 버림과 덤프, 덤프 칸, 설정'],
-    ['앱', '읽기만'],
+    ['보드 화면', '읽기만'],
 ]))
 o.append('<p class="sub">이 구분은 규칙(agent가 따르는 글)으로 지켜집니다. CLI가 작업 세션의 편집용 명령을 거부하지는 않습니다.</p>')
 
 # 07
 o.append(h2('screen', '07', '화면'))
-o.append('''<h3>메뉴 막대</h3>
-<ul><li>N을 두 자리 숫자로 보입니다. 누르면 내역(하다 만 task, 제안, 오래 내려놓음)과 "Open board", "Quit"가 나옵니다. 내역 줄은 눌러도 아무 일도 하지 않습니다.</li>
-<li>저장소에 닿지 못하면 마지막으로 읽은 숫자를 그대로 두고 "닿지 못함: …에 읽은 내용입니다"를 보입니다.</li>
-<li>앱은 스스로 뜰 때 키보드 focus를 가져가지 않습니다. "Open board"를 눌렀을 때만 창을 앞으로 가져옵니다.</li></ul>
-<h3>보드 창 (읽기 전용)</h3>
-<ol><li><b>Trail</b>: 최근 전환. 시각, 어디에서, 어디로, 사유. 보드 밖으로 간 줄은 "제안함에 적음", 사유를 아직 받지 못한 전환은 "사유 대기".</li>
-<li><b>Left open</b>: 하다 만 task. 떠난 지 얼마인지, 다음 행동. 누르면 돌아갈 명령(<code>cd … && claude --resume …</code>)과 복사 버튼.</li>
-<li><b>Doing</b>: 착수한 에픽 카드. task마다 상태, 다음 행동과 이유, 내려놓은 것은 계기.</li>
-<li><b>Todo, Backlog, Done</b>: 접은 세 열.</li>
-<li>아래 막대: 제안함, 덤프 칸, 내려놓은 task. 누르면 펼칩니다.</li></ol>
-<p>화면은 olivvy-design을 따릅니다(회색 다섯, 2px 선, 움직임과 둥근 모서리와 그림자 없음). 앱은 <code>koguma view</code>의 JSON만 읽고, <code>koguma watch</code>가 줄을 낼 때와 5초마다 다시 읽습니다.</p>''')
+o.append('''<h3>늘 보이는 숫자</h3>
+<ul><li><code>koguma count</code>가 "정리할 것 N"과 내역을 냅니다. 보드 화면의 머리 줄에도 같은 숫자가 배지로 보입니다.</li>
+<li>terminal 밖에서 늘 보이던 메뉴 막대 숫자는 없어졌습니다. Claude Code statusline에 넣는 것은 아직 하지 않았습니다.</li></ul>
+<h3>보드 화면 <code>koguma board</code> (읽기 전용)</h3>
+<ol><li><b>머리 두 줄</b>: N 배지와 내역(하다 만 것, 제안, 오래 둔 것), 갱신 상태(LIVE, rev, 바뀐 직후의 "갱신됨", 읽지 못하면 "닿지 못함"), 사용자가 마지막으로 입력한 곳.</li>
+<li><b>정리할 것</b>: 하다 만 task, 오래 내려놓은 task, 제안 순. 선택한 하다 만 task는 다음 행동, 이유, 돌아갈 명령(<code>cd … && claude --resume …</code>)까지 펼쳐지고 <code>c</code>로 복사합니다.</li>
+<li><b>BOARD</b>: 착수한 에픽(진행 막대, 끝의 조건, task마다 상태와 다음 행동), Todo, Backlog, Parked, Done.</li>
+<li><b>TRAIL</b>: 최근 전환. 시각, 어디로, 어디에서, 사유. 보드 밖으로 간 줄은 "제안함에 적음", 사유를 아직 받지 못한 전환은 "사유 대기".</li></ol>
+<p>폭이 100칸 이상이면 BOARD가 왼쪽, 나머지 둘이 오른쪽입니다. 좁으면 위아래로 쌓고 <code>t</code>로 BOARD와 TRAIL을 바꿔 봅니다. 키: <code>tab</code> 패널, <code>↑↓</code> 이동, <code>c</code> 복사, <code>r</code> 새로 읽기, <code>q</code> 나가기.</p>
+<p>보드 화면은 <code>koguma view</code>와 같은 JSON만 읽습니다. 400ms마다 rev를 보고 바뀌었으면 다시 읽고, 5초마다 한 번은 바뀌지 않았어도 읽습니다. 한글은 두 칸으로 세어 열을 맞춥니다.</p>''')
 
 # 08
 o.append(h2('commands', '08', '명령'))
-WHO = {'session': '작업 세션의 agent', 'sort': '정리 대화', 'user': '사용자', 'hook': 'hook', 'app': '앱'}
+WHO = {'session': '작업 세션의 agent', 'sort': '정리 대화', 'user': '사용자', 'hook': 'hook', 'app': '보드 화면'}
 def wholab(w): return ', '.join(WHO.get(x, x) for x in w.split(','))
 order = ['hook', 'session', 'session,sort', 'session,user', 'sort', 'sort,user', 'user', 'app']
 cmds = sorted(m['commands'], key=lambda c: (order.index(c['who']) if c['who'] in order else 99))
@@ -308,7 +306,6 @@ o.append(table(['id', '질문', '지금'], [[f'<td class="id">{e(q["id"])}</td>'
 # 12
 o.append(h2('known', '12', '알려진 결함'))
 o.append(table(['무엇이', '어떻게 드러나는가'], [
-    ['Done 열의 "null/N"', '다 쪼갰다고 표시하지 않은 채 닫은 에픽이 보드 창 Done 열에 "null/N"으로 보입니다.'],
     ['끝내거나 내려놓은 직후의 이동', 'FOCUS가 지워져 그 직후의 이동은 전환으로 기록되지 않고, 보드 밖 되묻기의 "마지막 task"가 방금 내려놓은 task가 아니라 그 전 전환의 task가 됩니다.'],
     ['Esc로 끊은 뒤의 요약', '끊긴 응답은 마지막 응답으로 저장되지 않아, 다음 행동 요약이 그 전의 낡은 답으로 쓰일 수 있습니다.'],
     ['두 시간 넘는 실행', '입력 없이 두 시간 넘게 도는 실행은 일하는 중으로 보지 않아 그 task가 하다 맒이 됩니다.'],
@@ -322,7 +319,7 @@ o.append(table(['무엇이', '어떻게 드러나는가'], [
     ['설치', '<code>install.sh</code>가 이미 있는 <code>~/.local/bin/koguma</code>를 확인 없이 덮어씁니다.'],
 ]))
 o.append('''<h3>확인하지 못한 것</h3>
-<ul><li>앱을 화면에 띄운 확인: tray 숫자의 실제 갱신, 창이 focus를 가져가지 않는지, "Open board", Cmd+W와 Cmd+C. 스크린샷과 fixture로만 확인했습니다.</li>
+<ul><li>보드 화면은 Rex terminal에서만 띄워 보았습니다. 다른 terminal의 색과 키 처리는 확인하지 않았습니다.</li>
 <li>정리 대화의 개수와 시간 제한(FR-43). skill의 문장으로만 있고 실행 기록이 없습니다.</li>
 <li>일주일 분량의 누적(전환 기록 50건 자르기, 오래 내려놓음 7일).</li>
 <li>Orca의 profile 세션에 plugin이 붙는지. Intel Mac.</li></ul>''')
@@ -330,9 +327,9 @@ o.append('''<h3>확인하지 못한 것</h3>
 # 13
 o.append(h2('install', '13', '설치와 제거'))
 o.append(table(['단계', '하는 일'], [
-    ['<td class="id">scripts/install.sh</td>', '<code>~/.local/bin/koguma</code> link, 저장소 만들기, plugin을 user scope로 등록(<code>koguma@koguma</code>), <code>~/Applications/koguma.app</code> 복사와 실행. <code>--dry-run</code>은 할 일만 보이고, <code>--login-item</code>은 로그인 항목에 넣습니다.'],
+    ['<td class="id">scripts/install.sh</td>', '<code>~/.local/bin/koguma</code> link, 저장소 만들기, plugin을 user scope로 등록(<code>koguma@koguma</code>), 예전 설치가 남긴 앱 치우기(<code>~/Applications/koguma.app</code>과 그 profile, 있을 때만). <code>--dry-run</code>은 할 일만 보입니다.'],
     ['설치 뒤', '이미 열려 있던 세션은 다시 열어야 hook이 걸립니다. 새 세션에서 <code>/koguma:sort</code>로 처음 채우기를 합니다.'],
-    ['<td class="id">scripts/uninstall.sh</td>', 'link, plugin, 앱을 지웁니다. 저장소(보드의 데이터)는 지우지 않고 폴더 위치만 알려 줍니다.'],
+    ['<td class="id">scripts/uninstall.sh</td>', 'link, plugin, 예전 설치가 남긴 앱을 지웁니다. 저장소(보드의 데이터)는 지우지 않고 폴더 위치만 알려 줍니다.'],
     ['개발', '<code>claude --plugin-dir /Users/user/koguma/plugin</code>과 임시 <code>KOGUMA_HOME</code>으로 설치 없이 띄웁니다. 테스트는 <code>npm test</code>.'],
 ]))
 o.append('''</main>

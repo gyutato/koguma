@@ -1,28 +1,22 @@
 #!/bin/bash
-# koguma 설치: CLI link, 저장소, Claude Code plugin(user scope), 메뉴 막대 앱, (선택) 로그인 항목.
-# 사용: scripts/install.sh [--dry-run] [--login-item]
+# koguma 설치: CLI link, 저장소, Claude Code plugin(user scope). 예전 설치가 남긴 앱이 있으면 치운다.
+# 사용: scripts/install.sh [--dry-run]
 #   --dry-run     바꾸지 않고 무엇을 할지만 출력한다.
-#   --login-item  로그인할 때 앱이 뜨게 한다.
 # 여러 번 돌려도 된다. 이미 있는 것은 새것으로 바꾼다.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DRY=0
-LOGIN=0
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
-    --login-item) LOGIN=1 ;;
-    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "모르는 옵션입니다: $a" >&2; exit 2 ;;
   esac
 done
 
 BIN_DIR="$HOME/.local/bin"
 LINK="$BIN_DIR/koguma"
-APP_DEST="$HOME/Applications/koguma.app"
-ARCH="$(uname -m)"; [ "$ARCH" = x86_64 ] && ARCH=x64   # Electron packager의 이름(process.arch)에 맞춘다
-APP_SRC="$REPO/app/dist/koguma-darwin-$ARCH/koguma.app"
 
 run() {
   if [ "$DRY" = 1 ]; then printf '  + %s\n' "$*"; else "$@"; fi
@@ -61,24 +55,12 @@ else
   run claude plugin install koguma@koguma --scope user
 fi
 
-step "5. 메뉴 막대 앱: $APP_DEST"
-if [ -d "$APP_SRC" ]; then
-  run osascript -e 'if application "koguma" is running then tell application "koguma" to quit' || true
-  run rm -rf "$APP_DEST"
-  run mkdir -p "$HOME/Applications"
-  run ditto "$APP_SRC" "$APP_DEST"
-  run open "$APP_DEST"
-  if [ "$LOGIN" = 1 ]; then
-    step "6. 로그인 항목"
-    run osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$APP_DEST\", hidden:true}"
-  fi
-else
-  echo "  앱 빌드 산출물이 없어 건너뜁니다: $APP_SRC"
-  echo "  (cd \"$REPO/app\" && npm install && npm run build) 뒤 이 script를 다시 실행하십시오."
-  [ "$LOGIN" = 1 ] && echo "  앱이 없으므로 로그인 항목도 건너뜁니다."
-fi
+step "5. 예전 설치가 남긴 앱 치우기"
+. "$REPO/scripts/old-app.sh"
+remove_old_app
 
 step "다음 할 일"
 echo "  - 이미 열려 있는 Claude Code 세션은 다시 열어야 hook이 걸립니다."
 echo "  - 새 세션에서 /koguma:sort 를 입력해 처음 채우기를 합니다."
+echo "  - koguma board 로 보드를 봅니다(terminal 전체 화면, 읽기 전용, q로 나갑니다)."
 echo "  - permission mode가 default라면 /permissions 에서 Bash(koguma *)를 허용해야 세션이 묻지 않고 보드에 적습니다."
