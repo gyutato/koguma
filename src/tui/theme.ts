@@ -19,13 +19,13 @@ export type TextStyle = {
 export type Palette = Record<Role, string> & { selFg: string; selBg: string };
 
 /**
- * 내장 palette. spec의 시작 값에서 line만 고쳤다(대비 계산은 test/tui/theme.test.ts가 다시 한다).
+ * 내장 palette. spec의 시작 값에서 dark의 text와 line, light의 line을 고쳤다(대비 계산은 test/tui/theme.test.ts가 다시 한다).
  * dark: #060A07, #1A1B26 배경 둘 다에서 strong 13 이상, text 8 이상, faint 4~6, line 2~3, 이웃 단계 1.5배 이상.
  * light: 흰 배경에서 같은 조건.
  */
 export const PALETTES: Record<'dark' | 'light', Palette> = {
   dark: {
-    strong: '#F2F2F2', text: '#C4C4C4', faint: '#858585', line: '#555555',
+    strong: '#F2F2F2', text: '#B8B8B8', faint: '#858585', line: '#555555',
     ok: '#6CCB7E', warn: '#E5B454', bad: '#F0706A', selFg: '#0B0B0B', selBg: '#D0D0D0',
   },
   light: {

@@ -351,7 +351,9 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics } {
 
   if (mode !== 'trail') {
     const a = attnContent(v, leftW, f.now, sel.selIndex, focus === 'attn');
-    const ha = Math.min(a.rows.length + 1, Math.floor((stemH - 1) / 2));
+    // 높이는 가장 길게 펼쳐지는 항목을 기준으로 정한다: 고른 항목이 바뀔 때 BOARD가 위아래로 밀리지 않게
+    const longest = items.reduce((n, _, i) => Math.max(n, attnContent(v, leftW, f.now, i, false).rows.length), a.rows.length);
+    const ha = Math.min(longest + 1, Math.floor((stemH - 1) / 2));
     const hb = stemH - 1 - ha;
     const block = a.blocks[sel.selIndex];
     const at = block ? ensureVisible(a.rows.length, ha - 1, ui.top.attn, block[0], block[1]) : ui.top.attn;
