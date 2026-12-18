@@ -63,7 +63,11 @@ export type Metrics = {
 
 export type KeyName = 'tab' | 'btab' | 'up' | 'down' | 'pgup' | 'pgdn' | 'top' | 'bottom' | 'copy' | 'trail' | 'reread' | 'quit';
 
-/** ink의 useInput이 준 것을 키 이름들로. 일반 글자는 한 덩어리로 올 수 있으므로 글자마다 본다. */
+/**
+ * ink의 useInput이 준 것을 키 이름들로. 일반 글자는 한 덩어리로 올 수 있으므로 글자마다 본다.
+ * 키가 아닌 글자가 하나라도 섞인 덩어리는 통째로 버린다: 붙여 넣은 글이나 terminal이 늦게 보낸 답
+ * (OSC 11의 `11;rgb:ffff/...`)의 r, g 같은 글자가 키로 처리되지 않게.
+ */
 export function keysOf(input: string, key: { tab?: boolean; shift?: boolean; upArrow?: boolean; downArrow?: boolean; pageUp?: boolean; pageDown?: boolean; home?: boolean; end?: boolean }): KeyName[] {
   if (key.tab) return [key.shift ? 'btab' : 'tab'];
   if (key.upArrow) return ['up'];
@@ -75,7 +79,8 @@ export function keysOf(input: string, key: { tab?: boolean; shift?: boolean; upA
   const out: KeyName[] = [];
   for (const ch of input) {
     const k = CHAR_KEYS[ch];
-    if (k) out.push(k);
+    if (!k) return [];
+    out.push(k);
   }
   return out;
 }

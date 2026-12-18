@@ -15,7 +15,11 @@ const NOKEY = {};
 
 test('keysOf: 일반 글자는 덩어리째 와도 글자마다, escape 키는 하나씩', () => {
   assert.deepEqual(keysOf('jjj', NOKEY), ['down', 'down', 'down']);
-  assert.deepEqual(keysOf('jkxGgq', NOKEY), ['down', 'up', 'bottom', 'top', 'quit'], '모르는 글자는 건너뛴다');
+  assert.deepEqual(keysOf('jkGgq', NOKEY), ['down', 'up', 'bottom', 'top', 'quit']);
+  assert.deepEqual(keysOf('jkxGgq', NOKEY), [], '키가 아닌 글자가 섞인 덩어리는 버린다');
+  assert.deepEqual(keysOf('11;rgb:ffff/ffff/ffff\u0007', NOKEY), [], 'terminal이 늦게 보낸 OSC 11의 답');
+  assert.deepEqual(keysOf('great job', NOKEY), [], '붙여 넣은 글');
+  assert.deepEqual(keysOf('x', NOKEY), []);
   assert.deepEqual(keysOf('j\tj', NOKEY), ['down', 'tab', 'down'], '덩어리 안의 tab');
   assert.deepEqual(keysOf('', { tab: true }), ['tab']);
   assert.deepEqual(keysOf('', { tab: true, shift: true }), ['btab']);
