@@ -1,30 +1,50 @@
 // 읽기 op: view, show, trail, count, where. 기준: docs/contract.md 5.1절, 6절.
-// view는 보드 화면이 읽는 유일한 것이므로 필드의 이름과 모양을 계약 6절과 똑같이 둔다.
-import { KogumaError, minutesBetween, rev } from '../db.js';
-import { countN, fmtId, getTask, parseId, placeInfo, returnInfo, sessionsOfTask, staleBefore } from '../board.js';
+// view는 보드 화면이 읽는 유일한 것이므로 필드의 이름과 모양을 계약 6절과 똑같이 둔다(type은 src/types.ts의 View).
+import type { DatabaseSync } from 'node:sqlite';
+import { KogumaError, minutesBetween, rev } from '../db.ts';
+import { countN, fmtId, getTask, parseId, placeInfo, returnInfo, sessionsOfTask, staleBefore } from '../board.ts';
+import type { TaskSession } from '../board.ts';
+import { epicRow, focusRow, maybe, num, numOrNull, proposalRow, switchRow, taskRow, text, textOrNull } from '../narrow.ts';
+import type { Row } from '../narrow.ts';
+import type {
+  Args, Ctx, DoingEpic, DoneEpic, DumpInfo, EpicRow, EpicStatus, FoldedEpic, LastBoardTask, LeftOpenTask, N, NowPlace, OpTable,
+  ParkedTask, PlaceKind, Progress, ProposalInfo, ProposalRow, Return, SwitchRow, TaskRow, TaskState, TrailItem, TrailPlace, View,
+} from '../types.ts';
 
 // ---- session.js와 함께 쓰는 모양 ----
 const EPIC_SQL = `SELECT e.*, p.name AS project FROM epic e JOIN project p ON p.id = e.project_id`;
+/** EPIC_SQL의 행 */
+type EpicWithProject = EpicRow & { project: string };
+function epicWithProject(r: Row | undefined): EpicWithProject { return { ...epicRow(r), project: text(r, 'project') }; }
 
 /** 버린 task를 뺀 목록. 버린 task는 카드에도 진척에도 넣지 않는다(W1의 3). */
-function tasksOf(db, epicId) {
-  return db.prepare("SELECT * FROM task WHERE epic_id = ? AND state <> 'drop' ORDER BY pos, id").all(epicId);
+function tasksOf(db: DatabaseSync, epicId: number): TaskRow[] {
+  return db.prepare("SELECT * FROM task WHERE epic_id = ? AND state <> 'drop' ORDER BY pos, id").all(epicId).map(taskRow);
 }
 
 /** 다 쪼갠 에픽만 분수로 보인다(FR-19). 아니면 done은 null. */
-function progressOf(e, tasks) {
+function progressOf(e: EpicRow, tasks: TaskRow[]): Progress {
   return { done: e.split_done ? tasks.filter((t) => t.state === 'done').length : null, total: tasks.length };
 }
 
-export function epicInfo(db, epicId) {
-  const e = db.prepare(`${EPIC_SQL} WHERE e.id = ?`).get(epicId);
+export interface EpicInfo {
+  epic_id: string; project: string; title: string; done_when: string; status: EpicStatus;
+  split_done: boolean; progress: Progress; closed_at: string | null;
+}
+export function epicInfo(db: DatabaseSync, epicId: number): EpicInfo {
+  const e = epicWithProject(db.prepare(`${EPIC_SQL} WHERE e.id = ?`).get(epicId));
   return {
     epic_id: fmtId('epic', e.id), project: e.project, title: e.title, done_when: e.done_when, status: e.status,
     split_done: !!e.split_done, progress: progressOf(e, tasksOf(db, e.id)), closed_at: e.closed_at,
   };
 }
 
-export function taskInfo(db, t) {
+export interface TaskInfo {
+  task_id: string | null; title: string; state: TaskState; project: string | null; epic: string | null; epic_id: string | null;
+  next_step: string | null; next_why: string | null; resume_when: string | null;
+  left_at: string | null; parked_at: string | null; closed_at: string | null;
+}
+export function taskInfo(db: DatabaseSync, t: TaskRow): TaskInfo {
   const p = placeInfo(db, 'task', t.epic_id, t.id);
   return {
     task_id: p.task_id, title: t.title, state: t.state, project: p.project, epic: p.epic, epic_id: p.epic_id,
@@ -35,29 +55,33 @@ export function taskInfo(db, t) {
 
 const PROPOSAL_SQL = `SELECT r.*, e.title AS epic, p.name AS project FROM proposal r
   LEFT JOIN epic e ON e.id = r.epic_id LEFT JOIN project p ON p.id = e.project_id`;
+/** PROPOSAL_SQL의 행 */
+type ProposalWithPlace = ProposalRow & { epic: string | null; project: string | null };
+function proposalWithPlace(r: Row | undefined): ProposalWithPlace {
+  return { ...proposalRow(r), epic: textOrNull(r, 'epic'), project: textOrNull(r, 'project') };
+}
 
-export function proposalInfo(db, id) {
-  const r = db.prepare(`${PROPOSAL_SQL} WHERE r.id = ?`).get(id);
+export function proposalInfo(db: DatabaseSync, id: number): ProposalInfo {
+  const r = proposalWithPlace(db.prepare(`${PROPOSAL_SQL} WHERE r.id = ?`).get(id));
   return { id: fmtId('proposal', r.id), text: r.text, kind: r.kind, source: r.source, epic: r.epic, project: r.project, created_at: r.created_at };
 }
 
 /** 계약의 return 모양: {host, here, session_id, command}. */
-export function returnShape(r) {
+export function returnShape(r: TaskSession | null): Return | null {
   return r ? { host: r.host, here: r.here, session_id: r.session_id, command: r.command } : null;
 }
 
 /** 전환 기록의 한쪽. 보드 밖과 task 미정은 그 자리에서 낸 제안의 글을 label로 붙인다. */
-function trailPlace(db, kind, epicId, taskId, sessionId, at) {
+function trailPlace(db: DatabaseSync, kind: PlaceKind, epicId: number | null, taskId: number | null, sessionId: string | null, at: string): TrailPlace {
   const info = placeInfo(db, kind, epicId, taskId);
-  if (!info) return null;
-  info.label = kind === 'off_board' || kind === 'unassigned'
-    ? db.prepare('SELECT text FROM proposal WHERE session_id = ? AND source = ? AND created_at <= ? ORDER BY id DESC LIMIT 1')
-      .get(sessionId, kind, at)?.text ?? null
+  const label = kind === 'off_board' || kind === 'unassigned'
+    ? maybe(db.prepare('SELECT text FROM proposal WHERE session_id = ? AND source = ? AND created_at <= ? ORDER BY id DESC LIMIT 1')
+      .get(sessionId, kind, at), (r) => text(r, 'text')) ?? null
     : null;
-  return info;
+  return { ...info, label };
 }
 
-export function switchInfo(db, w) {
+export function switchInfo(db: DatabaseSync, w: SwitchRow): TrailItem {
   return {
     id: fmtId('switch', w.id), at: w.at, kind: w.kind,
     from: w.from_kind ? trailPlace(db, w.from_kind, w.from_epic_id, w.from_task_id, w.from_session_id, w.at) : null,
@@ -67,27 +91,31 @@ export function switchInfo(db, w) {
 }
 
 /** limit -1은 전부(SQLite의 LIMIT -1). 전환 기록은 쓸 때 이미 trail_keep 건으로 잘려 있다. */
-function trailOf(db, limit) {
-  return db.prepare('SELECT * FROM switch ORDER BY id DESC LIMIT ?').all(limit).map((w) => switchInfo(db, w));
+function trailOf(db: DatabaseSync, limit: number): TrailItem[] {
+  return db.prepare('SELECT * FROM switch ORDER BY id DESC LIMIT ?').all(limit).map((w) => switchInfo(db, switchRow(w)));
 }
 
 /**
  * 보드 위의 마지막 task: 마지막으로 떠나온 task 가운데 닫히지 않은 것(제안서 "계산하는 값").
  * 닫힌 task는 돌아갈 곳이 아니므로 뺀다. FOCUS가 task일 때는 부르는 쪽이 쓰지 않는다.
  */
-export function lastBoardTask(db) {
+export function lastBoardTask(db: DatabaseSync): TaskRow | null {
   const row = db.prepare(`SELECT w.from_task_id id FROM switch w JOIN task t ON t.id = w.from_task_id
     WHERE w.from_kind = 'task' AND t.state NOT IN ('done','drop') ORDER BY w.id DESC LIMIT 1`).get();
-  return row ? getTask(db, row.id) : null;
+  return row ? getTask(db, num(row, 'id')) : null;
 }
 
-// ---- view (계약 6절) ----
-export function buildView(ctx) {
-  const { db } = ctx;
-  const focus = db.prepare('SELECT * FROM focus WHERE id = 1').get();
-  const now = focus ? { ...placeInfo(db, focus.kind, focus.epic_id, focus.task_id), session_id: focus.session_id, since: focus.since } : null;
+/** task에 에픽과 프로젝트의 이름을 붙인 행(하다 맒, 내려놓음 목록) */
+type TaskWithPlace = TaskRow & { epic: string; project: string };
+function taskWithPlace(r: Row): TaskWithPlace { return { ...taskRow(r), epic: text(r, 'epic'), project: text(r, 'project') }; }
 
-  let last = null;
+// ---- view (계약 6절) ----
+export function buildView(ctx: Ctx): View {
+  const { db } = ctx;
+  const focus = maybe(db.prepare('SELECT * FROM focus WHERE id = 1').get(), focusRow);
+  const now: NowPlace | null = focus ? { ...placeInfo(db, focus.kind, focus.epic_id, focus.task_id), session_id: focus.session_id, since: focus.since } : null;
+
+  let last: LastBoardTask | null = null;
   if (now?.kind !== 'task') {
     const t = lastBoardTask(db);
     if (t) {
@@ -97,21 +125,21 @@ export function buildView(ctx) {
   }
 
   const leftOpen = db.prepare(`SELECT t.*, e.title AS epic, p.name AS project FROM task t JOIN epic e ON e.id = t.epic_id
-    JOIN project p ON p.id = e.project_id WHERE t.state = 'open' ORDER BY t.left_at DESC, t.id DESC`).all()
-    .map((t) => ({
+    JOIN project p ON p.id = e.project_id WHERE t.state = 'open' ORDER BY t.left_at DESC, t.id DESC`).all().map(taskWithPlace)
+    .map((t): LeftOpenTask => ({
       task_id: fmtId('task', t.id), project: t.project, epic: t.epic, epic_id: fmtId('epic', t.epic_id), title: t.title,
       left_at: t.left_at, next_step: t.next_step, next_why: t.next_why, return: returnShape(returnInfo(ctx, t.id)),
     }));
 
   // 보관한 프로젝트의 에픽은 화면에서 뺀다. 보관은 닫힌 에픽만 남은 프로젝트에만 되므로 N과 어긋나지 않는다.
-  const epics = db.prepare(`${EPIC_SQL} WHERE e.status <> 'dropped' AND p.archived_at IS NULL ORDER BY p.id, e.pos, e.id`).all();
+  const epics = db.prepare(`${EPIC_SQL} WHERE e.status <> 'dropped' AND p.archived_at IS NULL ORDER BY p.id, e.pos, e.id`).all().map(epicWithProject);
   const sizes = new Map(db.prepare("SELECT epic_id, COUNT(*) total, SUM(state = 'done') done FROM task WHERE state <> 'drop' GROUP BY epic_id")
-    .all().map((r) => [r.epic_id, r]));
+    .all().map((r) => [num(r, 'epic_id'), { total: num(r, 'total'), done: num(r, 'done') }]));
   const unassigned = new Map(db.prepare("SELECT epic_id, COUNT(*) c FROM proposal WHERE state = 'pending' AND source = 'unassigned' GROUP BY epic_id")
-    .all().map((r) => [r.epic_id, r.c]));
-  const folded = (e) => ({ epic_id: fmtId('epic', e.id), project: e.project, title: e.title, task_count: sizes.get(e.id)?.total ?? 0 });
+    .all().map((r) => [numOrNull(r, 'epic_id'), num(r, 'c')]));
+  const folded = (e: EpicWithProject): FoldedEpic => ({ epic_id: fmtId('epic', e.id), project: e.project, title: e.title, task_count: sizes.get(e.id)?.total ?? 0 });
 
-  const doing = epics.filter((e) => e.status === 'doing').map((e) => {
+  const doing = epics.filter((e) => e.status === 'doing').map((e): DoingEpic => {
     const tasks = tasksOf(db, e.id);
     return {
       epic_id: fmtId('epic', e.id), project: e.project, title: e.title, done_when: e.done_when, split_done: !!e.split_done,
@@ -121,18 +149,18 @@ export function buildView(ctx) {
   });
   const todo = epics.filter((e) => e.status === 'todo').map(folded);
   const backlog = epics.filter((e) => e.status === 'backlog').map(folded);
-  const done = epics.filter((e) => e.status === 'done').sort((a, b) => (b.closed_at ?? '').localeCompare(a.closed_at ?? '')).map((e) => ({
+  const done = epics.filter((e) => e.status === 'done').sort((a, b) => (b.closed_at ?? '').localeCompare(a.closed_at ?? '')).map((e): DoneEpic => ({
     epic_id: fmtId('epic', e.id), project: e.project, title: e.title,
     progress: { done: e.split_done ? (sizes.get(e.id)?.done ?? 0) : null, total: sizes.get(e.id)?.total ?? 0 }, closed_at: e.closed_at,
   }));
 
-  const proposals = db.prepare(`${PROPOSAL_SQL} WHERE r.state = 'pending' ORDER BY r.id`).all().map((r) => ({
+  const proposals = db.prepare(`${PROPOSAL_SQL} WHERE r.state = 'pending' ORDER BY r.id`).all().map(proposalWithPlace).map((r): ProposalInfo => ({
     id: fmtId('proposal', r.id), text: r.text, kind: r.kind, source: r.source, epic: r.epic, project: r.project, created_at: r.created_at,
   }));
-  const dump = db.prepare('SELECT id, text FROM dump_item ORDER BY id').all().map((d) => ({ id: fmtId('dump', d.id), text: d.text }));
+  const dump = db.prepare('SELECT id, text FROM dump_item ORDER BY id').all().map((d): DumpInfo => ({ id: fmtId('dump', num(d, 'id')), text: text(d, 'text') }));
   const staleAt = staleBefore(ctx);
   const parked = db.prepare(`SELECT t.*, e.title AS epic, p.name AS project FROM task t JOIN epic e ON e.id = t.epic_id
-    JOIN project p ON p.id = e.project_id WHERE t.state = 'park' ORDER BY t.parked_at, t.id`).all().map((t) => ({
+    JOIN project p ON p.id = e.project_id WHERE t.state = 'park' ORDER BY t.parked_at, t.id`).all().map(taskWithPlace).map((t): ParkedTask => ({
     task_id: fmtId('task', t.id), project: t.project, epic: t.epic, title: t.title, parked_at: t.parked_at,
     stale: !!t.parked_at && t.parked_at <= staleAt, next_step: t.next_step, resume_when: t.resume_when,
   }));
@@ -146,9 +174,9 @@ export function buildView(ctx) {
 }
 
 // ---- 사람이 읽는 텍스트 ----
-const pad = (n) => String(n).padStart(2, '0');
+const pad = (n: number) => String(n).padStart(2, '0');
 
-function ago(iso, now) {
+function ago(iso: string, now: string): string {
   const m = Math.max(0, minutesBetween(iso, now));
   if (m < 60) return `${m}분`;
   if (m < 1440) return `${Math.floor(m / 60)}시간 ${m % 60}분`;
@@ -156,34 +184,35 @@ function ago(iso, now) {
 }
 
 /** 이 머신의 시각으로. 오늘이 아니면 날짜를 붙인다. */
-function clock(iso, now) {
+function clock(iso: string, now: string): string {
   const d = new Date(iso), n = new Date(now);
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return d.toDateString() === n.toDateString() ? hm : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
 }
 
-function placeText(p) {
+/** 곳 하나를 글로. 지금 있는 곳(now)에는 label이 없다 */
+function placeText(p: { kind: PlaceKind; project: string | null; epic: string | null; task: string | null; label?: string | null } | null): string {
   if (!p) return '-';
   if (p.kind === 'off_board') return p.label ? `보드 밖 "${p.label}"` : '보드 밖';
   if (p.kind === 'unassigned') return `${p.project} / ${p.epic} (task 미정${p.label ? `: ${p.label}` : ''})`;
   return `${p.project} / ${p.task}`;
 }
 
-function trailLine(w, now) {
+function trailLine(w: TrailItem, now: string): string {
   const tail = w.kind === 'return' ? '  (돌아옴)' : w.kind === 'start' ? '  (새로 시작)'
     : w.reason ? `  "${w.reason}"` : w.reason_source === 'none' ? '  (사유 없음)' : '';
   const route = w.from ? `${placeText(w.from)} → ${placeText(w.to)}` : placeText(w.to);
   return `  ${clock(w.at, now)}  ${route}${tail}`;
 }
 
-function countText(n) {
+function countText(n: N): string {
   return `정리할 것 ${n.total} (하다 만 task ${n.open}, 제안 ${n.proposals}, 오래 내려놓음 ${n.stale_park})`;
 }
 
-const LABEL = { done: 'DONE', now: 'NOW ', open: 'OPEN', park: 'PARK', todo: 'TODO' };
+const LABEL: Record<string, string> = { done: 'DONE', now: 'NOW ', open: 'OPEN', park: 'PARK', todo: 'TODO' };
 
 /** 순서는 제안서 W1: 최근 전환, 하다 만 task, Doing, Todo, Backlog, Done, 구석의 수. */
-function showText(v) {
+function showText(v: View): string {
   const at = v.generated_at;
   const out = [countText(v.n)];
   if (v.now) out.push(`지금: ${placeText(v.now)} (${ago(v.now.since, at)}째)`);
@@ -214,7 +243,7 @@ function showText(v) {
     if (e.unassigned) out.push(`      task 미정 ${e.unassigned}건`);
   }
 
-  for (const [name, list] of [['Todo', v.todo], ['Backlog', v.backlog]]) {
+  for (const [name, list] of [['Todo', v.todo], ['Backlog', v.backlog]] satisfies [string, FoldedEpic[]][]) {
     out.push('', `${name} ${list.length}`);
     for (const e of list) out.push(`  ${e.epic_id}  ${e.project} / ${e.title}  ${e.task_count} tasks`);
   }
@@ -228,27 +257,30 @@ function showText(v) {
   return out.join('\n');
 }
 
+/** op trail의 결과 */
+export interface TrailResult { generated_at: string; trail: TrailItem[] }
+
 // ---- op ----
 export const ops = {
   // return의 command를 붙이려면 이 머신의 local.db가 필요하다
-  view: { local: true, run: (ctx) => buildView(ctx) },
+  view: { local: true, run: (ctx: Ctx) => buildView(ctx) },
 
-  show: { local: true, run: (ctx) => buildView(ctx), text: showText },
+  show: { local: true, run: (ctx: Ctx) => buildView(ctx), text: showText },
 
   trail: {
-    run(ctx, args) {
+    run(ctx: Ctx, args: Args): TrailResult {
       const limit = args.limit === undefined ? 10 : Number(args.limit);
       if (!Number.isInteger(limit) || limit < 1) throw new KogumaError('invalid', '--limit은 1 이상의 정수입니다.');
       return { generated_at: ctx.now, trail: trailOf(ctx.db, limit) };
     },
-    text: (r) => (r.trail.length ? r.trail.map((w) => trailLine(w, r.generated_at)).join('\n') : '전환 기록이 없습니다.'),
+    text: (r: TrailResult) => (r.trail.length ? r.trail.map((w) => trailLine(w, r.generated_at)).join('\n') : '전환 기록이 없습니다.'),
   },
 
-  count: { run: (ctx) => countN(ctx), text: countText },
+  count: { run: (ctx: Ctx) => countN(ctx), text: countText },
 
   where: {
     local: true,
-    run(ctx, args) {
+    run(ctx: Ctx, args: Args) {
       const t = getTask(ctx.db, parseId('task', args._?.[0]));
       const p = placeInfo(ctx.db, 'task', t.epic_id, t.id);
       return {
@@ -260,4 +292,4 @@ export const ops = {
       };
     },
   },
-};
+} satisfies OpTable;

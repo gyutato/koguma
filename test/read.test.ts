@@ -1,15 +1,18 @@
 // read.js: view(계약 6절)의 필드 이름과 모양, show, trail, count, where.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { call, fresh, later } from './helper.js';
-import { host, now, tx } from '../src/db.js';
-import * as B from '../src/board.js';
-import { ops } from '../src/ops/read.js';
+import type { DatabaseSync } from 'node:sqlite';
+import { call, fresh, later } from './helper.ts';
+import { host, now, tx } from '../src/db.ts';
+import * as B from '../src/board.ts';
+import { ops } from '../src/ops/read.ts';
+import { obj } from '../src/narrow.ts';
+import type { Args, Ctx } from '../src/types.ts';
 
-function ctxOf(db) { return { db, now: now(), host: host() }; }
-const keys = (o) => Object.keys(o).sort();
-const prompt = (id) => call('hook.prompt', { session_id: id, host: 'mac', prompt: '입력' });
-async function work(id, opts) {
+function ctxOf(db: DatabaseSync): Ctx { return { db, now: now(), host: host() }; }
+const keys = (o: unknown) => Object.keys(obj(o)).sort();
+const prompt = (id: string) => call('hook.prompt', { session_id: id, host: 'mac', prompt: '입력' });
+async function work(id: string, opts: Args) {
   await prompt(id);
   const r = await call('session.bind', { session: id, ...opts });
   await call('hook.stop', { session_id: id });
@@ -78,22 +81,22 @@ test('view: 계약 6절의 필드 이름과 모양', async () => {
   assert.equal(v.n.total, v.n.open + v.n.proposals + v.n.stale_park);
 
   assert.deepEqual(keys(v.now), ['epic', 'epic_id', 'kind', 'project', 'session_id', 'since', 'task', 'task_id']);
-  assert.deepEqual([v.now.kind, v.now.session_id, v.now.project], ['off_board', 'D', null]);
+  assert.deepEqual([v.now?.kind, v.now?.session_id, v.now?.project], ['off_board', 'D', null]);
   assert.deepEqual(v.last_board_task, { task_id: `t${ids.t3}`, project: 'qua', epic: '장기 task 추적기', task: 'sqlite 추적기 구상' });
 
   // trail: 최근 것부터
   assert.deepEqual(v.trail.map((w) => [w.id, w.kind]), [['s3', 'switch'], ['s2', 'switch'], ['s1', 'switch']]);
   for (const w of v.trail) {
     assert.deepEqual(keys(w), ['at', 'from', 'id', 'kind', 'reason', 'reason_source', 'to']);
-    for (const k of ['kind', 'project', 'epic', 'task']) assert.ok(k in w.from, k);
-    for (const k of ['kind', 'project', 'epic', 'task', 'label']) assert.ok(k in w.to, k);
+    for (const k of ['kind', 'project', 'epic', 'task']) assert.ok(w.from && k in w.from, k);
+    for (const k of ['kind', 'project', 'epic', 'task', 'label']) assert.ok(w.to && k in w.to, k);
   }
-  assert.deepEqual([v.trail[0].from.kind, v.trail[0].from.label, v.trail[0].to.kind, v.trail[0].to.label],
+  assert.deepEqual([v.trail[0]?.from?.kind, v.trail[0]?.from?.label, v.trail[0]?.to?.kind, v.trail[0]?.to?.label],
     ['unassigned', '에러 응답 형식 통일', 'off_board', '북마크 요약 알림 봇']);
-  assert.deepEqual([v.trail[2].from.task, v.trail[2].to.task, v.trail[2].to.label, v.trail[2].reason, v.trail[2].reason_source],
+  assert.deepEqual([v.trail[2]?.from?.task, v.trail[2]?.to?.task, v.trail[2]?.to?.label, v.trail[2]?.reason, v.trail[2]?.reason_source],
     ['trace 추적', 'sqlite 추적기 구상', null, 'trace 보다가 구조가 떠오름', 'inferred']);
-  assert.equal(v.trail[0].reason, null);
-  assert.equal(v.trail[0].reason_source, null);
+  assert.equal(v.trail[0]?.reason, null);
+  assert.equal(v.trail[0]?.reason_source, null);
 
   // left_open: 최근에 떠난 순, 돌아가는 방법
   assert.deepEqual(v.left_open.map((t) => t.title), ['sqlite 추적기 구상', 'trace 추적']);
@@ -101,25 +104,25 @@ test('view: 계약 6절의 필드 이름과 모양', async () => {
     assert.deepEqual(keys(t), ['epic', 'epic_id', 'left_at', 'next_step', 'next_why', 'project', 'return', 'task_id', 'title']);
     assert.deepEqual(keys(t.return), ['command', 'here', 'host', 'session_id']);
   }
-  assert.deepEqual(v.left_open[1].return, { host: 'mac', here: true, session_id: 'A', command: "cd '/work/rest api'\\''s' && claude --resume A" });
-  assert.deepEqual(v.left_open[0].return, { host: 'mac', here: true, session_id: 'B', command: 'claude --resume B' });
-  assert.deepEqual([v.left_open[1].epic, v.left_open[1].epic_id, v.left_open[1].next_why], ['코드베이스 개선', `e${ids.e1}`, '어디서 끊기는지 알아야 함']);
+  assert.deepEqual(v.left_open[1]?.return, { host: 'mac', here: true, session_id: 'A', command: "cd '/work/rest api'\\''s' && claude --resume A" });
+  assert.deepEqual(v.left_open[0]?.return, { host: 'mac', here: true, session_id: 'B', command: 'claude --resume B' });
+  assert.deepEqual([v.left_open[1]?.epic, v.left_open[1]?.epic_id, v.left_open[1]?.next_why], ['코드베이스 개선', `e${ids.e1}`, '어디서 끊기는지 알아야 함']);
 
   // doing: 다 쪼갠 에픽은 분수, 아니면 done이 null. 버린 task는 빠진다
   assert.deepEqual(v.doing.map((e) => e.epic_id), [`e${ids.e1}`, `e${ids.e2}`]);
   const [e1, e2] = v.doing;
   assert.deepEqual(keys(e1), ['done_when', 'epic_id', 'progress', 'project', 'split_done', 'tasks', 'title', 'unassigned']);
-  assert.deepEqual([e1.split_done, e1.progress, e1.unassigned], [true, { done: 1, total: 3 }, 1]);
-  assert.deepEqual(e1.tasks.map((t) => [t.title, t.state]), [['설계 방향 정리', 'done'], ['trace 추적', 'open'], ['문서화', 'park']]);
-  assert.deepEqual(keys(e1.tasks[0]), ['next_step', 'next_why', 'resume_when', 'state', 'task_id', 'title']);
-  assert.equal(e1.tasks[2].resume_when, '구조 파악이 끝나면');
-  assert.deepEqual([e2.split_done, e2.progress, e2.unassigned], [false, { done: null, total: 2 }, 0]);
+  assert.deepEqual([e1?.split_done, e1?.progress, e1?.unassigned], [true, { done: 1, total: 3 }, 1]);
+  assert.deepEqual(e1?.tasks.map((t) => [t.title, t.state]), [['설계 방향 정리', 'done'], ['trace 추적', 'open'], ['문서화', 'park']]);
+  assert.deepEqual(keys(e1?.tasks[0]), ['next_step', 'next_why', 'resume_when', 'state', 'task_id', 'title']);
+  assert.equal(e1?.tasks[2]?.resume_when, '구조 파악이 끝나면');
+  assert.deepEqual([e2?.split_done, e2?.progress, e2?.unassigned], [false, { done: null, total: 2 }, 0]);
 
   assert.deepEqual(v.todo, [{ epic_id: `e${ids.todo}`, project: 'olivvy', title: '보드 2차', task_count: 0 }]);
   assert.deepEqual(v.backlog, [{ epic_id: `e${ids.backlog}`, project: 'agent-vm', title: 'agent-vm 정리', task_count: 1 }]);
   assert.equal(v.done.length, 1);
   assert.deepEqual(keys(v.done[0]), ['closed_at', 'epic_id', 'progress', 'project', 'title']);
-  assert.deepEqual([v.done[0].epic_id, v.done[0].progress], [`e${ids.fin}`, { done: 1, total: 1 }]);
+  assert.deepEqual([v.done[0]?.epic_id, v.done[0]?.progress], [`e${ids.fin}`, { done: 1, total: 1 }]);
   assert.ok(![...v.doing, ...v.todo, ...v.backlog, ...v.done].some((e) => e.title === '버린 에픽'));
 
   assert.deepEqual(v.proposals.map((r) => [r.id, r.kind, r.source, r.epic, r.project]),
@@ -148,15 +151,15 @@ test('view: 빈 보드, 지금이 task이면 last_board_task는 null, 닫힌 tas
   later(15);
   await work('B', { task: `t${t2}` });
   v = await call('view', {});
-  assert.equal(v.now.kind, 'task');
-  assert.equal(v.now.task, '둘');
+  assert.equal(v.now?.kind, 'task');
+  assert.equal(v.now?.task, '둘');
   assert.equal(v.last_board_task, null);
 
   later(1);
   await work('C', { off_board: true, propose: '딴생각' });
-  assert.equal((await call('view', {})).last_board_task.task, '둘');
+  assert.equal((await call('view', {})).last_board_task?.task, '둘');
   db.prepare("UPDATE task SET state = 'done' WHERE id = ?").run(t2);
-  assert.equal((await call('view', {})).last_board_task.task, '하나');
+  assert.equal((await call('view', {})).last_board_task?.task, '하나');
 });
 
 test('count: 텍스트와 --json(view.n과 같음)', async () => {
@@ -172,13 +175,13 @@ test('where: 돌아가는 방법. command는 같은 머신일 때만', async () 
   assert.deepEqual(keys(r), ['next_step', 'next_why', 'sessions', 'task']);
   assert.deepEqual([r.task.task_id, r.task.title, r.next_step], [`t${ids.t1}`, 'trace 추적', '요청 한 건의 경로를 끝까지 따라가기']);
   assert.equal(r.sessions.length, 1);
-  for (const k of ['session_id', 'host', 'last_at', 'here', 'command']) assert.ok(k in r.sessions[0], k);
-  assert.deepEqual([r.sessions[0].session_id, r.sessions[0].here, r.sessions[0].command], ['A', true, "cd '/work/rest api'\\''s' && claude --resume A"]);
+  for (const k of ['session_id', 'host', 'last_at', 'here', 'command']) assert.ok(r.sessions[0] && k in r.sessions[0], k);
+  assert.deepEqual([r.sessions[0]?.session_id, r.sessions[0]?.here, r.sessions[0]?.command], ['A', true, "cd '/work/rest api'\\''s' && claude --resume A"]);
 
   process.env.KOGUMA_HOST = 'vm';
   try {
     r = await call('where', { _: [String(ids.t1)] });
-    assert.deepEqual([r.sessions[0].host, r.sessions[0].here, r.sessions[0].command], ['mac', false, null]);
+    assert.deepEqual([r.sessions[0]?.host, r.sessions[0]?.here, r.sessions[0]?.command], ['mac', false, null]);
   } finally { process.env.KOGUMA_HOST = 'mac'; }
   await assert.rejects(call('where', { _: ['t999'] }), { code: 'not_found' });
 });

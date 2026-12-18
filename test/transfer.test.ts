@@ -2,24 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { call, fresh, later } from './helper.js';
-import { host, now, tx } from '../src/db.js';
-import { ops } from '../src/client.js';
-import * as B from '../src/board.js';
+import type { DatabaseSync } from 'node:sqlite';
+import { call, fresh, later } from './helper.ts';
+import { host, now, tx } from '../src/db.ts';
+import { ops } from '../src/client.ts';
+import * as B from '../src/board.ts';
+import { get, obj } from '../src/narrow.ts';
+import type { View } from '../src/types.ts';
 
 const TABLES = ['project', 'epic', 'task', 'session', 'task_session', 'switch', 'focus', 'proposal', 'dump_item', 'settings'];
 // node:sqlite의 행은 null prototype이라 JSON으로 한 번 옮겨 비교한다
-const dumpTables = (db) => JSON.parse(JSON.stringify(Object.fromEntries(TABLES.map((t) => [t, db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()]))));
+// JSON.parse의 결과(any)를 표 이름마다 행의 배열인 모양으로 받는다. 바로 앞의 JSON.stringify가 그 모양을 만든다
+const dumpTables = (db: DatabaseSync): Record<string, Record<string, unknown>[]> => JSON.parse(JSON.stringify(Object.fromEntries(TABLES.map((t) => [t, db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()]))));
 
 /** 여러 상태가 섞인 보드. 전환 기록과 FOCUS는 board.js의 도착 처리로 만든다. */
-async function build(db) {
+async function build(db: DatabaseSync) {
   const e = (await call('epic.add', { _: [], project: 'rest-api', title: '코드베이스 개선', done_when: '구조 문서가 있다', purpose: '새로 온 사람이 읽게' })).epic;
   await call('epic.edit', { _: [e.epic_id], split_done: 'yes' });
   const t1 = (await call('task.add', { _: [], epic: e.epic_id, title: 'trace 추적', next: '요청 한 건 따라가기', why: '끊기는 곳' })).task;
   const t2 = (await call('task.add', { _: [], epic: e.epic_id, title: '정의 정리' })).task;
   const t3 = (await call('task.add', { _: [], epic: e.epic_id, title: '문서화' })).task;
   await call('epic.add', { _: [], project: 'olivvy', title: '새 글', done_when: '올라감', status: 'backlog' });
-  const ses = (id, tid) => {
+  const ses = (id: string, tid: unknown) => {
     db.prepare("INSERT INTO session (id, host, place, epic_id, task_id, bound_by, last_input_at, created_at) VALUES (?, 'mac', 'task', ?, ?, 'inferred', ?, ?)")
       .run(id, B.parseId('epic', e.epic_id), B.parseId('task', tid), now(), now());
     return tx(db, true, () => B.arrive({ db, now: now(), host: host() }, B.getSession(db, id)));
@@ -45,13 +49,15 @@ test('export와 import의 왕복: 표의 내용과 view가 같다', async () => 
   const file = join(home, 'board.json');
 
   const r = await call('export', { _: [file] });
+  assert.ok('file' in r);
   assert.equal(r.file, file);
   assert.equal(r.counts.task, 3);
   const text = readFileSync(file, 'utf8');
   assert.ok(!text.includes('secret-dir'), 'local.db의 cwd는 넣지 않는다');
   assert.ok(!text.includes('transcript'), 'transcript 경로도 넣지 않는다');
   const whole = await call('export', { _: [] });                                   // 파일 인자가 없으면 결과 자체(CLI는 stdout)
-  assert.deepEqual(JSON.parse(JSON.stringify(whole.tables)), JSON.parse(text).tables);
+  assert.ok('tables' in whole);
+  assert.deepEqual(JSON.parse(JSON.stringify(whole.tables)), get(JSON.parse(text), 'tables'));
   const tables = dumpTables(db);
 
   ({ db } = fresh());
@@ -61,11 +67,11 @@ test('export와 import의 왕복: 표의 내용과 view가 같다', async () => 
   const i = await call('import', { _: [file] });
   assert.equal(i.counts.switch, 1);
   const got = dumpTables(db);
-  got.session = got.session.filter((s) => s.id !== 'T');
+  got.session = (got.session ?? []).filter((s) => s.id !== 'T');
   assert.deepEqual(got, tables);
   assert.equal(B.getSession(db, 'T').kind, 'tidy');                                // 원래 있던 세션은 남는다
-  if (hasView) {
-    const strip = ({ rev, generated_at, ...rest }) => rest;
+  if (hasView && view) {
+    const strip = ({ rev, generated_at, ...rest }: View) => rest;
     assert.deepEqual(strip(await call('view')), strip(view));
   }
 
@@ -102,8 +108,8 @@ test('import: 비어 있는 원본에만, 형식과 schema 판을 확인한다',
   await assert.rejects(call('import', { _: [bad] }), { code: 'invalid' });
   await assert.rejects(call('import', { _: [join(home, 'none.json')] }), { code: 'invalid' });
   await assert.rejects(call('import', { _: [] }), { code: 'invalid' });
-  const data = JSON.parse(readFileSync(file, 'utf8'));
-  writeFileSync(bad, JSON.stringify({ ...data, schema_version: '99' }));
+  const data: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(bad, JSON.stringify({ ...obj(data), schema_version: '99' }));
   await assert.rejects(call('import', { _: [bad] }), { code: 'invalid' });
   assert.equal((await call('import', { _: [file] })).counts.dump_item, 1);
 });
