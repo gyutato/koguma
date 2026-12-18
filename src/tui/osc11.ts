@@ -21,8 +21,8 @@ export function parseOsc11(s: string): Rgb | null {
 
 /** queryBackground가 쓰는 만큼의 stdin과 stdout(process.stdin, process.stdout이 맞는다) */
 export type TtyIn = {
-  isTTY?: boolean; isRaw?: boolean; setRawMode?: (mode: boolean) => unknown; pause(): unknown;
-  on(event: 'data', f: (d: Buffer) => void): unknown; off(event: 'data', f: (d: Buffer) => void): unknown;
+  isTTY?: boolean; isRaw?: boolean; setRawMode?: (mode: boolean) => unknown; unref?: () => unknown;
+  read(): Buffer | string | null; on(event: 'readable', f: () => void): unknown; off(event: 'readable', f: () => void): unknown;
 };
 export type TtyOut = { isTTY?: boolean; write(s: string): unknown };
 
@@ -34,17 +34,21 @@ export async function queryBackground(stdin: TtyIn, stdout: TtyOut, timeoutMs = 
   let buf = '';
   try {
     return await new Promise<Rgb | null>((resolve) => {
-      const done = (v: Rgb | null) => { clearTimeout(timer); stdin.off('data', onData); resolve(v); };
-      const onData = (d: Buffer) => {
-        buf += d.toString('latin1');
+      const done = (v: Rgb | null) => { clearTimeout(timer); stdin.off('readable', onReadable); resolve(v); };
+      // ink처럼 readable과 read()로 읽는다(flowing mode로 바꾸지 않는다)
+      const onReadable = () => {
+        for (let d = stdin.read(); d !== null; d = stdin.read()) buf += typeof d === 'string' ? d : d.toString('latin1');
         if (DA1_REPLY.test(buf)) done(parseOsc11(buf));
       };
       const timer = setTimeout(() => done(parseOsc11(buf)), timeoutMs);
-      stdin.on('data', onData);
+      stdin.on('readable', onReadable);
       stdout.write(OSC11_QUERY + DA1_QUERY);
     });
   } finally {
     stdin.setRawMode(wasRaw);
-    stdin.pause();
+    // pause()가 아니라 unref()로 놓는다. process.stdin의 pause()는 다음 tick에 읽기를 멈추므로, 바로 뒤에 ink가
+    // 읽기를 시작하면 그 뒤로 키가 오지 않는다. ink는 raw mode를 켤 때 ref()로 다시 잡고,
+    // ink가 없으면(--once) stdin이 process를 붙잡지 않는다.
+    stdin.unref?.();
   }
 }

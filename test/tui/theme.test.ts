@@ -88,19 +88,21 @@ test('dark와 light는 모든 역할에 fg를 주고, terminal은 색 값을 쓰
   assert.equal(plain.inverse('warn').inverse, true);
 });
 
-/** 질의를 받으면 answer가 정한 대로 답하는 가짜 terminal */
+/** 질의를 받으면 answer가 정한 대로 답하는 가짜 terminal(stdin은 readable과 read()로 읽힌다) */
 function fakeTty(answer: (send: (s: string, ms: number) => void) => void) {
   const ee = new EventEmitter();
-  const st = { raw: [] as boolean[], asked: '', paused: false };
+  const queue: Buffer[] = [];
+  const st = { raw: [] as boolean[], asked: '', unref: 0 };
   const stdin: TtyIn = {
     isTTY: true, isRaw: false,
     setRawMode(m) { st.raw.push(m); this.isRaw = m; },
-    pause() { st.paused = true; },
+    unref() { st.unref++; },
+    read: () => queue.shift() ?? null,
     on(e, f) { ee.on(e, f); }, off(e, f) { ee.off(e, f); },
   };
-  const send = (s: string, ms: number) => { setTimeout(() => ee.emit('data', Buffer.from(s, 'latin1')), ms); };
+  const send = (s: string, ms: number) => { setTimeout(() => { queue.push(Buffer.from(s, 'latin1')); ee.emit('readable'); }, ms); };
   const stdout: TtyOut = { isTTY: true, write(s) { st.asked += s; answer(send); } };
-  return { stdin, stdout, st, listeners: () => ee.listenerCount('data') };
+  return { stdin, stdout, st, listeners: () => ee.listenerCount('readable') };
 }
 const DA1 = '\u001b[?62;22c';
 
@@ -111,6 +113,7 @@ test('auto의 배경 질의: OSC 11 뒤에 DA1을 묻고, DA1의 답이 오면 �
   assert.equal(a.st.asked, OSC11_QUERY + DA1_QUERY);
   assert.deepEqual(a.st.raw, [true, false], 'raw mode를 켰다가 되돌린다');
   assert.equal(a.listeners(), 0, '읽기를 멈춘다');
+  assert.equal(a.st.unref, 1, 'pause가 아니라 unref로 놓는다(ink가 이어받는다)');
   // OSC 11을 모르는 terminal: DA1만 온다. timeout까지 기다리지 않는다
   const b = fakeTty((send) => send(DA1, 5));
   const t0 = Date.now();
