@@ -3,7 +3,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { KogumaError } from '../db.ts';
 import * as B from '../board.ts';
-import { dumpRow, focusRow, isIn, maybe, num, projectRow, sessionRow, text, textOrNull } from '../narrow.ts';
+import { dumpRow, focusRow, isIn, maybe, num, projectRow, sessionRow, text, textOrNull, THEME_CHOICES } from '../narrow.ts';
 import type { Args, Ctx, EpicRow, OpTable, ProjectRow, ProposalRow, ProposalState, TaskRow } from '../types.ts';
 import { epicInfo, proposalInfo, taskInfo } from './read.ts';
 import type { EpicInfo } from './read.ts';
@@ -183,7 +183,7 @@ export function closeEpicByUser(ctx: Ctx, args: Args) {
 }
 
 // ---- op ----
-const TEXT_SETTINGS = ['summary_model'];
+const TEXT_SETTINGS = ['summary_model', 'theme'];
 
 export const ops = {
   'project.add': {
@@ -394,8 +394,16 @@ export const ops = {
     write: true,
     run(ctx: Ctx, args: Args) {
       const [key, value] = args._ ?? [];
-      const keys = ctx.db.prepare('SELECT key FROM settings ORDER BY key').all().map((r) => text(r, 'key'));
+      const rows = ctx.db.prepare('SELECT key FROM settings ORDER BY key').all().map((r) => text(r, 'key'));
+      // theme(보드 화면)은 schema에 첫 값의 행이 없다. 처음 정할 때 행을 만들고, 그 전에는 settings get에 없다
+      const keys = [...new Set([...rows, 'theme'])].sort();
       if (!isIn(keys, key)) throw new KogumaError('invalid', `없는 설정입니다: ${key ?? '(빈 값)'}. 있는 것: ${keys.join(', ')}`);
+      if (key === 'theme') {   // 보드 화면의 theme
+        const v = String(value ?? '').trim();
+        if (!isIn(THEME_CHOICES, v)) throw new KogumaError('invalid', `theme은 ${THEME_CHOICES.join(', ')} 가운데 하나입니다.`);
+        ctx.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, v);
+        return { key, value: v };
+      }
       if (TEXT_SETTINGS.includes(key)) {   // 글자 값인 설정(요약에 쓰는 model 이름)
         const v = String(value ?? '').trim();
         if (!/^[A-Za-z0-9._-]{1,40}$/.test(v)) throw new KogumaError('invalid', `${key}은(는) model 이름입니다 (예: haiku, opus).`);

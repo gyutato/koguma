@@ -441,3 +441,15 @@ test('settings, init', async () => {
   await rejects(call('settings.set', { _: ['trail_keep'] }), 'invalid');
   assert.deepEqual(await call('init'), { ok: true, schema_version: 1 });
 });
+
+test('settings: theme(보드 화면)은 정하기 전에는 없고, 네 이름만 받는다', async () => {
+  fresh();
+  assert.equal('theme' in (await call('settings.get')).settings, false);
+  assert.deepEqual(await call('settings.set', { _: ['theme', 'light'] }), { key: 'theme', value: 'light' });
+  assert.equal((await call('settings.get')).settings.theme, 'light');
+  assert.deepEqual(await call('settings.set', { _: ['theme', ' auto '] }), { key: 'theme', value: 'auto' });
+  assert.equal((await call('settings.get')).settings.theme, 'auto');
+  await rejects(call('settings.set', { _: ['theme', 'solarized'] }), 'invalid');
+  await rejects(call('settings.set', { _: ['theme'] }), 'invalid');
+  assert.equal((await call('settings.get')).settings.theme, 'auto', '잘못된 값은 남지 않는다');
+});

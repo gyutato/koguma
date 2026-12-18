@@ -2,10 +2,11 @@
 // dark와 light는 보이는 모든 글자에 fg를 준다(terminal의 기본 글자색에 맡기는 글자가 없다). 배경은 칠하지 않는다.
 // terminal은 색 값을 쓰지 않고 굵게, dim, ANSI 16색, inverse만 쓴다.
 
+import { isIn, THEME_CHOICES } from '../narrow.ts';
+import type { ThemeChoice } from '../types.ts';
+
 export type Role = 'strong' | 'text' | 'faint' | 'line' | 'ok' | 'warn' | 'bad';
-export type ThemeName = 'dark' | 'light' | 'terminal';
-export type ThemeChoice = ThemeName | 'auto';
-export const THEME_CHOICES: readonly ThemeChoice[] = ['dark', 'light', 'terminal', 'auto'];
+export type ThemeName = Exclude<ThemeChoice, 'auto'>;
 
 /** ink의 Text에 그대로 넘기는 style. 값이 없는 key는 두지 않는다. */
 export type TextStyle = {
@@ -89,7 +90,7 @@ export class ThemeError extends Error {}
 export const noColorEnv = (env: NodeJS.ProcessEnv): boolean => Boolean(env['NO_COLOR']);
 
 function check(value: string, from: string): ThemeChoice {
-  if ((THEME_CHOICES as readonly string[]).includes(value)) return value as ThemeChoice;
+  if (isIn(THEME_CHOICES, value)) return value;
   throw new ThemeError(`모르는 theme입니다: ${value} (${from}). 쓸 수 있는 것: ${THEME_CHOICES.join(', ')}`);
 }
 

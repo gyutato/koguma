@@ -5,6 +5,7 @@ import { isArrayBufferView } from 'node:util/types';
 import type {
   BoundBy, DumpRow, EpicRow, EpicStatus, FocusRow, HookSessionRow, PlaceKind, ProjectRow, ProposalKind, ProposalRow,
   ProposalSource, ProposalState, ReasonSource, SessionKind, SessionPlace, SessionRow, SwitchKind, SwitchRow, TaskRow, TaskState,
+  ThemeChoice,
 } from './types.ts';
 
 export type Row = Record<string, SQLOutputValue>;
@@ -21,6 +22,8 @@ export const REASON_SOURCES: readonly ReasonSource[] = ['inferred', 'asked', 'no
 export const PROPOSAL_KINDS: readonly ProposalKind[] = ['epic', 'task'];
 export const PROPOSAL_SOURCES: readonly ProposalSource[] = ['off_board', 'unassigned', 'found', 'dump', 'user'];
 export const PROPOSAL_STATES: readonly ProposalState[] = ['pending', 'adopted', 'dumped', 'dropped'];
+/** 설정 theme의 값. 설정 op와 보드 화면이 함께 쓰므로 ink와 무관한 여기에 둔다 */
+export const THEME_CHOICES: readonly ThemeChoice[] = ['dark', 'light', 'terminal', 'auto'];
 
 /** v가 list 가운데 하나인가. Array.prototype.includes와 같다 */
 export function isIn<T extends string>(list: readonly T[], v: unknown): v is T {

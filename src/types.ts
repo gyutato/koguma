@@ -18,6 +18,8 @@ export type ProposalState = 'pending' | 'adopted' | 'dumped' | 'dropped';
 /** KogumaError의 code. CLI는 이 밖의 오류를 internal로 낸다 */
 export type ErrorCode = 'not_found' | 'invalid' | 'too_long' | 'not_bound' | 'not_allowed' | 'conflict';
 export type Verdict = 'skip' | 'unbound' | 'same' | 'switch' | 'return' | 'start';
+/** 보드 화면의 theme. 설정 theme, `--theme`, `KOGUMA_THEME`이 받는 값 */
+export type ThemeChoice = 'dark' | 'light' | 'terminal' | 'auto';
 
 // ---- 표의 행(board.db). 열의 순서는 src/schema.sql과 같다 ----
 export interface ProjectRow {

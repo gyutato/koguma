@@ -42,9 +42,17 @@ export async function main(argv: string[]): Promise<void> {
   }
   if (first === 'watch') return watch();
   try {
-    // 보드 화면은 ink로 새로 만든다. 그때까지는 없다고 알린다. 만들면 여기서 ./tui/main.tsx를 dynamic import한다
-    // (hook과 다른 명령의 경로가 ink와 React를 load하지 않도록 static import하지 않는다)
-    if (first === 'board') throw new KogumaError('invalid', '보드 화면(koguma board)이 아직 준비되지 않았습니다.');
+    // 보드 화면(ink). hook과 다른 명령의 경로가 ink와 React를 load하지 않도록 여기서만 dynamic import한다
+    if (first === 'board') {
+      const { run } = await import('./tui/main.ts');
+      const theme = (await call('settings.get')).settings['theme'];
+      process.exitCode = await run(parse(argv.slice(1)), {
+        // rev는 400ms마다 보므로 watch처럼 저장소의 rev만 읽는다. 내용은 저장소 층(view op)으로 읽는다
+        source: { rev: async () => rev(openBoard()), view: () => call('view') },
+        setting: typeof theme === 'string' ? theme : null,
+      });
+      return;
+    }
     const reg = await ops();
     if (!first || first === 'help' || first === '--help') {
       console.log('koguma: ' + Object.keys(reg).sort().join(', ') + ', hook session-start|prompt|stop|interrupt|session-end|summarize, watch, board');
