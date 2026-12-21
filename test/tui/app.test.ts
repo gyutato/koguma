@@ -38,12 +38,12 @@ async function mount(source: Source, extra: Partial<AppProps> = {}, cols = 120, 
 }
 
 const tick = () => delay(30);
-/** ▶가 붙은 줄의 글 */
-const selected = (frame: string) => lines(frame).find((l) => l.includes('▶'))?.replace(/│.*$/, '').trim() ?? '';
-/** sel 배경이 아닌 strong 배경(반전된 이름표)의 글 */
+/** 고른 항목의 줄(▶는 여백 한 칸 뒤 맨 앞. TRAIL의 ▶ start와 가른다)의 왼쪽 글 */
+const selected = (frame: string) => lines(frame).find((l) => /^ ▶ /.test(l))?.replace(/│.*$/, '').trim() ?? '';
+/** 밝은 띠(selBg) 위의 글 가운데 고른 줄이 아닌 것: focus된 구역 머리 띠의 이름 */
 const focusLabel = (raw: string) => lines(raw).flatMap((l) => {
-  const cs = cells(l).filter((c) => c.bg === 'rgb(242,242,242)');
-  return cs.length ? [cs.map((c) => c.ch).join('').trim()] : [];
+  const runs = cells(l).map((c) => (c.bg === 'rgb(208,208,208)' ? c.ch : '\n')).join('').split('\n').filter((r) => r.trim() && !r.includes('▶'));
+  return runs.map((r) => r.trim().split(/ {2,}/)[0] ?? '');
 });
 
 test('한 덩어리로 온 글자 키와 화살표를 모두 차례로 처리한다', async () => {
@@ -81,11 +81,14 @@ test('tab과 shift+tab으로 영역을 돌고, focus된 영역의 이름표만 �
   app.stdin.write('\u001b[Z');
   await tick();
   assert.deepEqual(focusLabel(app.raw()), ['DOING']);
-  // BOARD는 줄 단위로 scroll
-  app.stdin.write('jjjj');
-  await tick();
-  assert.match(app.frame(), /↑ 4줄 더/);
   app.unmount();
+  // BOARD는 줄 단위로 scroll(120x40에서는 보드가 다 들어가므로 낮은 화면에서)
+  const low = await mount(source, {}, 120, 24);
+  low.stdin.write('\tjj');
+  await tick();
+  assert.deepEqual(focusLabel(low.raw()), ['DOING']);
+  assert.match(low.frame(), /↑ 2줄 위/);
+  low.unmount();
 });
 
 test('좁은 화면: t로 TRAIL과 왼쪽 줄기를 바꿔 본다', async () => {
@@ -145,7 +148,8 @@ test('rev가 바뀌면 다시 읽고 ↻ 갱신됨을 보인다. 선택은 항�
   st.rev = 2;
   await delay(60);
   assert.match(app.frame(), /끼어든 일/);
-  assert.match(selected(app.frame()), /물 주기 알림 설정/, '같은 항목이 골라져 있다');
+  // 하다 만 task가 셋이면 왼쪽이 rail에 다 들어가지 않아 band 배치가 되고, 자리 열이 좁아져 제목 끝이 잘린다
+  assert.match(selected(app.frame()), /garden \/ 물 주기/, '같은 항목이 골라져 있다');
   assert.match(lines(app.frame())[0]!, /↻ 갱신됨/);
   // 고른 항목이 사라지면 같은 자리의 항목으로
   const v3 = structuredClone(v2);

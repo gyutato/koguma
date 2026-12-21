@@ -1,19 +1,20 @@
-// view와 화면 상태로 화면 한 장의 모양(줄과 조각)을 만든다. 순수 함수다.
-// 줄마다 무엇을 어떤 역할로 쓸지만 정한다. 폭에 맞춰 자르고 칸을 맞추는 일은 ink가 한다(screen.tsx).
-// 그래서 여기서 직접 재는 폭은 돌아갈 명령을 꺾을 때와 영역의 줄 수뿐이다.
-import { attnKeys, resolveSel, type Metrics, type RegionId, type UiState } from './model.ts';
-import type { Role } from './theme.ts';
-import { ago, clock, padStartCells, placeText, tidy, trailTime, wrapCells } from './text.ts';
-import type { DoingEpic, LeftOpenTask, ParkedTask, ProposalInfo, TrailItem, View } from './view.ts';
+// view와 화면 상태로 화면 한 장의 모양을 만든다. 순수 함수다.
+// nchat과 kb 같은 ncurses식 화면: 상자 없이 구역을 한 줄짜리 머리 띠와 세로 가는 선(│)으로 나누고,
+// 맨 위는 제목 띠, 맨 아래는 도움말 띠다. 목록은 열이 맞는 표로 읽히게 하고, 색은 project 이름(accent)과 상태에만 쓴다.
+// 넓은 화면(100칸 이상)은 rail 배치를 먼저 해 본다: TRAIL이 오른쪽 전체 높이의 열이고, 왼쪽에 정리할 것, DOING, 접힌 표를 쌓는다.
+// 남는 줄은 접혀 있던 내용을 펴는 데 먼저 쓰고(펼침 1~3), 그래도 남으면 구역 사이에 두 줄까지 두고 나머지는 맨 아래 구역을
+// 도움말 띠까지 늘린다(세로선이 바닥까지 내려온다). 왼쪽이 접힌 채로 다 들어가지 않으면 band 배치로 돌아간다:
+// 정리할 것과 TRAIL이 위에 나란히, 보드가 그 아래 전체 폭이다.
+// 화면의 모든 줄을 고정 폭 칸(Cell)의 나열로 짠다. 칸 안의 글을 자르는 일은 ink가 한다(screen.tsx).
+import { attnKeys, resolveSel, type Metrics, type UiState } from './model.ts';
+import type { Bg, Role } from './theme.ts';
+import { ago, clock, padStartCells, placeText, tidy, trailTime, width, wrapCells } from './text.ts';
+import type { DoingEpic, DoingTask, LeftOpenTask, ParkedTask, ProposalInfo, TaskState, TrailItem, TrailPlace, View } from './view.ts';
 
-export type Span = { t: string; role: Role; inv?: boolean };
-/**
- * 화면의 한 줄. left는 왼쪽부터, right는 오른쪽 끝에 붙는다.
- * fill이 있으면 그 글자로 left와 right 사이를 채운다. sel이면 줄 전체를 고른 줄로 칠한다(빈칸까지).
- */
-export type Row = { left: Span[]; right?: Span[]; fill?: { ch: string; role: Role }; sel?: boolean };
-
-export type RegionModel = { id: RegionId; label: Row; rows: Row[] };
+export type Span = { t: string; role: Role };
+/** 고정 폭 칸 하나. left는 왼쪽부터, right는 오른쪽 끝에, fill은 그 사이를 채운다. bg가 있으면 칸 전체를 그 바탕으로 칠한다. */
+export type Cell = { w: number; left: Span[]; right?: Span[]; fill?: { ch: string; role: Role }; bg?: Bg };
+export type Line = Cell[];
 
 export type Status = {
   /** 마지막으로 읽기에 성공했는가 */
@@ -33,45 +34,101 @@ export type Frame = {
 };
 
 export type Screen =
-  | { kind: 'small'; cols: number; rows: number; message: Row }
-  | {
-      kind: 'board';
-      cols: number;
-      rows: number;
-      header: [Row, Row];
-      footer: Row;
-      mode: 'wide' | 'stem' | 'trail';
-      /** 왼쪽 줄기의 폭(좁은 화면에서 TRAIL을 볼 때는 TRAIL의 폭) */
-      leftW: number;
-      /** 넓은 화면에서 TRAIL의 폭. 아니면 0 */
-      trailW: number;
-      /** 몸통의 높이(맨 위 빈 줄 포함) */
-      bodyH: number;
-      attn: RegionModel | null;
-      board: RegionModel | null;
-      trail: RegionModel | null;
-    };
+  | { kind: 'small'; cols: number; rows: number; message: Line }
+  | { kind: 'board'; cols: number; rows: number; lines: Line[] };
+
+/** 펼침 정도. 0: 접힘, 1: 정리할 것의 모든 항목을 폄, 2: 에픽의 끝의 조건과 메모를 다 보임, 3: DONE을 다 보이고 끝낸 때를 붙임 */
+export type Detail = 0 | 1 | 2 | 3;
+const DETAILS: readonly Detail[] = [3, 2, 1, 0];
+
+/**
+ * layout이 고른 배치. kind는 rail(TRAIL이 오른쪽 전체 높이), band(정리할 것과 TRAIL이 위에 나란히), stem(좁은 화면의 왼쪽 줄기),
+ * trail(좁은 화면의 TRAIL), small(화면이 너무 작음). air는 DOING과 접힌 표의 머리 띠 아래 빈 줄을 두었는가,
+ * spare는 펼침과 구역 사이 빈 줄에 쓰고도 남아 맨 아래 구역을 늘린 줄 수.
+ */
+export type Placement = { kind: 'rail' | 'band' | 'stem' | 'trail' | 'small'; detail: Detail; spare: number; air: boolean };
 
 export const MIN_COLS = 60;
 export const MIN_ROWS = 12;
 export const WIDE = 100;
 export const FLASH_MS = 2000;
 
-const blank = (): Row => ({ left: [] });
-/** 조각 하나. 모든 글은 여기서 tidy를 거친다. */
-const sp = (t: string, role: Role, inv = false): Span => (inv ? { t: tidy(t), role, inv } : { t: tidy(t), role });
-const two = (n: number) => String(n).padStart(2, '0');
+/**
+ * 머리 띠 아래 빈 줄. band는 DOING과 접힌 표의 머리 아래와 구역 사이(30줄 이상일 때), top은 LEFT OPEN과 TRAIL의 머리 아래다.
+ * top은 20줄 이상이면 늘 둔다: 없으면 focus된 밝은 띠와 고른 줄(같은 밝은 바탕)이 붙어 한 덩이로 보인다.
+ */
+type Air = { band: 0 | 1; top: 0 | 1 };
 
-function labelRow(name: string, sub: string, count: number, focused: boolean): Row {
-  const head = focused ? [sp(` ${name} `, 'strong', true), sp(' ', 'text')] : [sp(' ', 'text'), sp(name, 'strong'), sp('  ', 'text')];
-  return { left: [...head, sp(sub, 'faint'), sp(' ', 'faint')], fill: { ch: '┄', role: 'faint' }, right: [sp(` ${two(count)}`, 'faint')] };
+const sp = (t: string, role: Role): Span => ({ t: tidy(t), role });
+const two = (n: number) => String(n).padStart(2, '0');
+const cell = (w: number, left: Span[] = [], o: Partial<Omit<Cell, 'w' | 'left'>> = {}): Cell => ({ w, left, ...o });
+const lineW = (l: Line) => l.reduce((n, c) => n + c.w, 0);
+const spansW = (s: Span[]) => s.reduce((n, x) => n + width(x.t), 0);
+const blank = (w: number): Line => [cell(w)];
+const blanks = (n: number, w: number): Line[] => Array.from({ length: n }, () => blank(w));
+
+/** 폭 w를 n개로 나눈다(사이 gap). 나머지는 뒤쪽 열에 준다. */
+function split(w: number, n: number, gap: number): number[] {
+  const inner = w - gap * (n - 1);
+  const b = Math.floor(inner / n), r = inner - b * n;
+  return Array.from({ length: n }, (_, i) => b + (i >= n - r ? 1 : 0));
 }
 
-// ---- 창(보이는 줄)의 계산 ----
+/** 글을 w칸 줄들로 꺾는다. max줄을 넘으면 마지막 줄에 나머지를 붙인다(ink가 …로 자른다). */
+function wrap(text: string, w: number, max: number): string[] {
+  const t = tidy(text);
+  if (!t) return [];
+  const all = wrapCells(t, Math.max(4, w));
+  return all.length <= max ? all : [...all.slice(0, max - 1), all.slice(max - 1).join(' ')];
+}
+
+// ---- 열과 세로선 ----
+
+/** 열 안의 한 줄. inner는 열 폭 - 2(양옆 한 칸 여백). bg는 고른 줄. */
+type Row = { inner: Line; bg?: Bg };
+const R = (inner: Line, bg?: Bg): Row => (bg ? { inner, bg } : { inner });
+const text1 = (iw: number, spans: Span[], right?: Span[]): Row => R([cell(iw, spans, right ? { right } : {})]);
+
+/** 열 안의 줄을 열 폭 w로: 여백 한 칸 + 내용 + 여백 한 칸. bg면 여백까지 칠한다. */
+function padRow(w: number, r: Row): Line {
+  const o = r.bg ? { bg: r.bg } : {};
+  const iw = lineW(r.inner);
+  return [cell(1, [], o), ...r.inner.map((c) => ({ ...c, ...o })), ...(iw < w - 2 ? [cell(w - 2 - iw, [], o)] : []), cell(1, [], o)];
+}
+
+/** 열들을 세로 가는 선(│)으로 잇는다. 열 k의 폭은 widths[k]다. 짧은 열은 빈 줄로 채운다. 합이 w보다 좁으면 오른쪽을 비운다. */
+function joinCols(cols: Line[][], widths: number[], w: number): Line[] {
+  const h = Math.max(0, ...cols.map((c) => c.length));
+  const out: Line[] = [];
+  for (let i = 0; i < h; i++) {
+    const line: Line = [];
+    cols.forEach((c, k) => {
+      if (k) line.push(cell(1, [sp('│', 'line')]));
+      line.push(...(c[i] ?? blank(widths[k] ?? 0)));
+    });
+    if (lineW(line) < w) line.push(cell(w - lineW(line)));
+    out.push(line);
+  }
+  return out;
+}
+
+// ---- 구역 머리: 한 줄 띠 ----
+
+type Head = { en: string; ko: string; n: number; focused: boolean; tone?: Role; top?: boolean };
+
+/** 구역 머리 띠(focus면 밝은 띠)와, 높이가 넉넉하면 그 아래 빈 줄. */
+function head(w: number, h: Head, air: Air): Line[] {
+  const label: Role = h.focused ? 'strong' : h.tone ?? 'strong';
+  const band: Line = [cell(w, [sp(' ', 'text'), sp(h.en, label), sp(`  ${h.ko}`, 'faint')], {
+    bg: h.focused ? 'barOn' : 'bar', right: [sp(two(h.n), 'text'), sp(' ', 'text')],
+  })];
+  return (h.top ? air.top : air.band) ? [band, blank(w)] : [band];
+}
+
+// ---- 창(보이는 줄): 가린 줄이 있으면 첫 줄이나 마지막 줄을 안내에 쓴다 ----
 
 export type Win = { top: number; start: number; end: number; up: number; down: number };
 
-/** 줄 total개를 h줄 창에 top부터 보인다. 위로 가린 줄이 있으면 첫 줄, 아래가 남으면 마지막 줄을 안내에 쓴다. */
 export function win(total: number, h: number, top: number): Win {
   if (h <= 0) return { top: 0, start: 0, end: 0, up: 0, down: 0 };
   if (total <= h) return { top: 0, start: 0, end: total, up: 0, down: 0 };
@@ -99,201 +156,361 @@ export function ensureVisible(total: number, h: number, top: number, s: number, 
   return Math.min(t, mx);
 }
 
-function windowRows(rows: Row[], h: number, w: Win): Row[] {
-  const out: Row[] = [];
-  if (w.up) out.push({ left: [sp(' ', 'faint'), sp(`↑ ${w.top}줄 더`, 'faint')] });
-  out.push(...rows.slice(w.start, w.end));
-  if (w.down) out.push({ left: [sp(' ', 'faint'), sp(`↓ ${rows.length - w.end}줄 더`, 'faint')] });
-  while (out.length < h) out.push(blank());
+const isRule = (c: Cell) => c.w === 1 && c.left.length === 1 && c.left[0]?.t === '│';
+
+/** 빈 줄을 채우는 줄: 앞 줄의 세로선(│)만 남긴다. 세로선이 바닥까지 내려와 빈 자리가 칸으로 보인다. */
+function skeleton(l: Line | undefined, w: number): Line {
+  if (!l) return blank(w);
+  return l.map((c) => (isRule(c) ? c : cell(c.w)));
+}
+
+function windowLines(lines: Line[], h: number, w: number, wn: Win): Line[] {
+  const out: Line[] = [];
+  if (wn.up) out.push([cell(w, [sp(`  ↑ ${wn.top}줄 위`, 'faint')])]);
+  out.push(...lines.slice(wn.start, wn.end));
+  if (wn.down) out.push([cell(w, [sp(`  ↓ ${lines.length - wn.end}줄 더`, 'faint')])]);
+  const last = wn.down ? undefined : lines[wn.end - 1];
+  while (out.length < h) out.push(skeleton(last, w));
   return out.slice(0, Math.max(0, h));
 }
 
-// ---- 머리와 꼬리 ----
-
-function header(f: Frame, wide: boolean): [Row, Row] {
-  const v = f.view;
-  const n = v?.n ?? { total: 0, open: 0, proposals: 0, unassigned: 0, stale_park: 0 };
-  const badge = n.total > 0 ? sp(` 정리할 것 ${n.total} `, 'warn', true) : sp('정리할 것 0', 'faint');
-  const parts = [`하다 만 ${n.open}`, `제안 ${n.proposals}`];
-  if (wide) parts.push(`오래 둔 ${n.stale_park}`, `덤프 ${v?.counts.dump ?? 0}`);
-  const flash = f.status.ok && f.status.changedAt !== null && f.now.getTime() - f.status.changedAt < FLASH_MS;
-  const state = !f.status.ok ? sp('✕ 닿지 못함', 'bad') : flash ? sp('↻ 갱신됨', 'ok') : sp('● LIVE', 'ok');
-  const l1: Row = {
-    left: [sp(' ', 'text'), sp('KOGUMA', 'strong'), sp('   ', 'text'), badge, sp('   ', 'text'), sp(parts.join(' · '), 'faint')],
-    right: [sp('  ', 'text'), state, sp(`  ${clock(f.now)} `, 'faint')],
-  };
-  const cur = v?.now ?? null;
-  let l2: Row = blank();
-  if (cur && v) {
-    const last = v.trail[0]?.to;
-    const off = last?.kind === 'off_board' ? last.label : null;
-    const since = ago(cur.since, f.now);
-    l2 = {
-      left: [
-        sp(' 지금  ', 'faint'), sp(placeText(cur, off), 'text'),
-        ...(since ? [sp(since === '방금' ? '  방금' : `  ${since}째`, 'faint')] : []),
-      ],
-    };
-  }
-  return [l1, l2];
+/** 구역 하나: 머리 + 창. 높이 h(머리 포함). */
+function region(w: number, h: number, hd: Head, rows: Row[], top: number, air: Air): { lines: Line[]; top: number; max: number; page: number } {
+  const heads = head(w, hd, air);
+  const wh = Math.max(0, h - heads.length);
+  const body = rows.map((r) => padRow(w, r));
+  const wn = win(body.length, wh, top);
+  return { lines: [...heads, ...windowLines(body, wh, w, wn)].slice(0, Math.max(0, h)), top: wn.top, max: maxTop(body.length, wh), page: Math.max(1, wh - 2) };
 }
 
-function footer(f: Frame, wide: boolean, mode: 'wide' | 'stem' | 'trail'): Row {
-  const keys = ['tab 영역', '↑↓ 이동', 'c 돌아갈 명령 복사'];
-  if (!wide) keys.push(mode === 'trail' ? 't 보드' : 't TRAIL');
-  keys.push('r 새로 읽기', 'q 나가기');
-  return {
-    left: [sp(`  ${keys.join('   ')}`, 'faint')],
-    ...(f.toast ? { right: [sp(`  ${f.toast} `, 'text')] } : {}),
-  };
-}
+// ---- 자리(project / task) ----
 
-// ---- 정리할 것 ----
+type PlaceLike = Pick<TrailPlace, 'kind' | 'project' | 'epic' | 'task'> & { label?: string | null };
 
-type AttnContent = { rows: Row[]; blocks: Array<[number, number]> };
-
-const INDENT = '        ';   // 시간 열 뒤 본문이 시작하는 자리(8칸)
-
-function itemHead(time: string, title: string, titleRole: Role, tail: Span[], selected: boolean, focused: boolean): Row {
-  return {
-    left: [
-      // ▶는 맨 앞 칸(반전된 이름표가 시작하는 칸)에 둔다: 시간이 네 칸(방금, 400d)이어도 ▶와 붙지 않게
-      sp(selected ? '▶' : ' ', 'strong'), sp(' ', 'text'), sp(padStartCells(time, 4), 'faint'), sp('  ', 'text'),
-      sp(title, titleRole), ...tail,
-    ],
-    ...(selected && focused ? { sel: true } : {}),
-  };
-}
-
-const detail = (key: string, value: string, role: Role = 'text'): Row => ({
-  left: [sp(INDENT, 'faint'), sp(key, 'faint'), sp(value, role)],
-});
-
-function openRows(o: LeftOpenTask, now: Date, selected: boolean, focused: boolean, w: number): Row[] {
-  const rows = [itemHead(ago(o.left_at, now), o.title, 'strong', [sp('  ', 'text'), sp(o.project, 'faint')], selected, focused)];
-  if (o.next_step) rows.push(detail('다음  ', o.next_step));
-  if (!selected) return rows;
-  if (o.next_why) rows.push(detail('왜    ', o.next_why));
-  const r = o.return;
-  const cmd = tidy(r?.command);
-  if (cmd) {
-    const lines = wrapCells(cmd, Math.max(10, w - 14));
-    lines.forEach((l, i) => rows.push(i === 0 ? detail('↩     ', l) : { left: [sp(`${INDENT}      `, 'faint'), sp(l, 'text')] }));
-  } else if (r?.session_id) {
-    rows.push(detail('↩     ', `세션 ${r.session_id.slice(0, 8)}${r.here || !r.host ? '' : ` (${r.host})`}`, 'faint'));
-  } else {
-    rows.push(detail('↩     ', '돌아갈 세션이 없습니다', 'faint'));
-  }
-  return rows;
-}
-
-function staleRows(p: ParkedTask, now: Date, selected: boolean, focused: boolean): Row[] {
-  const rows = [itemHead(ago(p.parked_at, now), p.title, 'text', [sp('  ', 'text'), sp(p.project, 'faint')], selected, focused)];
-  if (p.next_step) rows.push(detail('다음  ', p.next_step));
-  if ((selected || !p.next_step) && p.resume_when) rows.push(detail('계기  ', p.resume_when, 'faint'));
-  return rows;
-}
-
-function propRow(p: ProposalInfo, now: Date, selected: boolean, focused: boolean): Row {
-  return itemHead(ago(p.created_at, now), p.text, 'text', [sp('  ', 'text'), sp(p.kind === 'task' ? 'task 제안' : '에픽 제안', 'faint')], selected, focused);
-}
-
-function attnContent(v: View, w: number, now: Date, selIndex: number, focused: boolean): AttnContent {
-  const rows: Row[] = [];
-  const blocks: Array<[number, number]> = [];
-  let i = 0;
-  const add = (rs: Row[], withLabel: number) => { blocks.push([rows.length - withLabel, rows.length + rs.length]); rows.push(...rs); i++; };
-  if (!v.left_open.length) rows.push({ left: [sp(INDENT, 'faint'), sp('하다 만 task가 없습니다', 'faint')] });
-  for (const o of v.left_open) add(openRows(o, now, i === selIndex, focused, w), 0);
-  const stale = v.parked.filter((p) => p.stale);
-  if (stale.length) {
-    rows.push(blank(), labelRow('STALE', '오래 내려놓은 task', stale.length, false));
-    stale.forEach((p, k) => add(staleRows(p, now, i === selIndex, focused), k === 0 ? 1 : 0));
-  }
-  if (v.proposals.length) {
-    rows.push(blank(), labelRow('PROPOSALS', '제안', v.proposals.length, false));
-    v.proposals.forEach((p, k) => add([propRow(p, now, i === selIndex, focused)], k === 0 ? 1 : 0));
-  }
-  return { rows, blocks };
-}
-
-// ---- BOARD ----
-
-const TASK_LABEL: Record<string, string> = { now: 'NOW ', open: 'OPEN', park: 'PARK', todo: 'TODO', done: 'DONE' };
-const TASK_ROLE: Record<string, Role> = { now: 'ok', open: 'warn', park: 'text', todo: 'faint', done: 'faint' };
-
-function progressSpans(e: DoingEpic): Span[] {
-  const p = e.progress;
-  if (!e.split_done || p.done === null) return [sp(`task ${p.total} · `, 'faint'), sp('쪼개는 중', 'warn')];
-  const f = p.total ? Math.round((p.done / p.total) * 8) : 0;
-  return [sp('■'.repeat(f), 'text'), sp('□'.repeat(8 - f), 'faint'), sp(` ${p.done}/${p.total}`, 'text')];
-}
-
-function epicRows(e: DoingEpic): Row[] {
-  const rows: Row[] = [{ left: [sp(' ', 'text'), sp(e.project, 'faint'), sp('  ', 'text'), sp(e.title, 'strong')], right: [sp('  ', 'text'), ...progressSpans(e)] }];
-  if (e.done_when) rows.push({ left: [sp('   끝의 조건  ', 'faint'), sp(e.done_when, 'faint')] });
-  const sole = e.tasks.length === 1 && tidy(e.tasks[0]!.title) === tidy(e.title);
-  for (const t of e.tasks) {
-    const role = TASK_ROLE[t.state] ?? 'text';
-    const quiet = t.state === 'todo' || t.state === 'done';
-    const title: Span[] = sole ? [] : [sp('  ', 'text'), sp(t.title, t.state === 'now' ? 'strong' : quiet ? 'faint' : 'text')];
-    const tail: Span[] = t.state === 'open' ? [sp('  · 정리할 것에 있음', 'faint')]
-      : t.state === 'park' && t.resume_when ? [sp(`  · ${t.resume_when}`, 'faint')] : [];
-    rows.push({ left: [sp('   ', 'text'), sp(TASK_LABEL[t.state] ?? t.state, role), ...title, ...tail] });
-    if (t.state === 'now' && t.next_step) rows.push({ left: [sp('         → ', 'faint'), sp(t.next_step, 'text')] });
-  }
-  if (e.unassigned) rows.push({ left: [sp(`         + task 미정 제안 ${e.unassigned}`, 'faint')] });
-  return rows;
-}
-
-const DONE_SHOWN = 8;
-
-function boardContent(v: View, now: Date): Row[] {
-  const rows: Row[] = [blank()];
-  if (!v.doing.length) rows.push({ left: [sp('   착수한 에픽이 없습니다', 'faint')] });
-  v.doing.forEach((e, i) => { if (i) rows.push(blank()); rows.push(...epicRows(e)); });
-  const section = (name: string, sub: string, count: number, body: Row[]) => {
-    if (!count) return;
-    rows.push(blank(), labelRow(name, sub, count, false), ...body);
-  };
-  const folded = (list: View['todo']) => list.map((e): Row => ({
-    left: [sp('   ', 'text'), sp(e.project, 'faint'), sp('  ', 'text'), sp(e.title, 'text')],
-    right: [sp(`  task ${e.task_count}`, 'faint')],
-  }));
-  section('TODO', '다음에 할 에픽', v.todo.length, folded(v.todo));
-  section('BACKLOG', '언젠가 할 에픽', v.backlog.length, folded(v.backlog));
-  const shown = new Set(v.doing.flatMap((e) => e.tasks.map((t) => t.task_id)));
-  const parked = v.parked.filter((p) => !p.stale && !shown.has(p.task_id));
-  section('PARKED', '내려놓은 task', parked.length, parked.map((p): Row => ({
-    left: [sp('   ', 'text'), sp(p.title, 'text'), sp('  ', 'text'), sp(p.project, 'faint'), ...(p.resume_when ? [sp(`  · ${p.resume_when}`, 'faint')] : [])],
-    right: [sp(`  ${ago(p.parked_at, now)}`, 'faint')],
-  })));
-  section('DUMP', '덤프', v.dump.length, v.dump.map((d): Row => ({ left: [sp('   ', 'text'), sp(d.text, 'text')] })));
-  const done = v.done.slice(0, DONE_SHOWN).map((e): Row => ({
-    left: [sp('   ', 'faint'), sp(e.project, 'faint'), sp('  ', 'faint'), sp(e.title, 'faint')],
-    right: [sp(e.progress.done === null ? `  task ${e.progress.total}` : `  ${e.progress.done}/${e.progress.total}`, 'faint')],
-  }));
-  if (v.done.length > DONE_SHOWN) done.push({ left: [sp(`   외 ${v.done.length - DONE_SHOWN}개`, 'faint')] });
-  section('DONE', '끝낸 에픽', v.done.length, done);
-  return rows;
+function placeSpans(p: PlaceLike | null | undefined): Span[] {
+  if (!p) return [];
+  if (p.kind === 'task') return [sp(p.project ?? '', 'accent'), sp(' / ', 'faint'), sp(p.task ?? '', 'strong')];
+  if (p.kind === 'unassigned') return [sp(p.project ?? '', 'accent'), sp(' / ', 'faint'), sp(p.epic ?? '', 'strong'), sp(' (task 미정)', 'faint')];
+  return p.label ? [sp('보드 밖', 'text'), sp(': ', 'faint'), sp(p.label, 'strong')] : [sp('보드 밖', 'strong')];
 }
 
 // ---- TRAIL ----
 
 const GLYPH: Record<TrailItem['kind'], string> = { switch: '⇄', return: '↩', start: '▶' };
 
-function trailContent(v: View, now: Date): Row[] {
-  const rows: Row[] = [];
-  if (!v.trail.length) rows.push({ left: [sp(' 아직 기록된 전환이 없습니다', 'faint')] });
+function whySpans(s: TrailItem): Span[] {
+  if (s.reason) return [sp(`“${tidy(s.reason)}”`, 'faint')];
+  if (s.kind === 'switch' && s.reason_source === null && s.to?.kind !== 'off_board') return [sp('사유 대기', 'warn')];
+  return [];
+}
+
+/** TRAIL의 시각과 기호 열 폭 */
+const TRAIL_TIME_W = 8;
+
+const timeCell = (s: TrailItem, now: Date): Cell =>
+  cell(TRAIL_TIME_W, [sp(padStartCells(trailTime(s.at, now), 5), 'faint'), sp(` ${GLYPH[s.kind]}`, 'faint')]);
+
+/**
+ * TRAIL의 내용. 90칸 이상이면 표(한 항목 한 줄: 시각 | 출발지 → 도착지 | 사유), 좁으면 항목마다 도착지, 출발지, 사유.
+ * airy면 항목 사이에 빈 줄, wrapWhy면(airy일 때) 사유를 두 줄까지 꺾는다.
+ */
+function trailRows(v: View, now: Date, iw: number, airy = true, wrapWhy = false): Row[] {
+  if (!v.trail.length) return [text1(iw, [sp('아직 기록된 전환이 없습니다', 'faint')])];
+  const tw = TRAIL_TIME_W;
+  if (iw >= 90) {
+    const pw = Math.floor((iw - tw) * 0.62), ww = iw - tw - pw;
+    return v.trail.map((s) => {
+      const route = s.from ? [...placeSpans(s.from), sp('  →  ', 'faint'), ...placeSpans(s.to)] : placeSpans(s.to);
+      return R([timeCell(s, now), cell(pw, route, { right: [sp('  ', 'faint')] }), cell(ww, whySpans(s))]);
+    });
+  }
+  const out: Row[] = [];
   v.trail.forEach((s, i) => {
-    rows.push({ left: [sp(padStartCells(trailTime(s.at, now), 5), 'faint'), sp(` ${GLYPH[s.kind] ?? '·'} `, 'faint'), sp(placeText(s.to), 'text')] });
-    // 출발지는 바로 앞 건(시간으로 앞, 목록에서는 다음)의 도착지와 다를 때만
-    const prev = v.trail[i + 1];
-    if (s.from && (!prev || placeText(prev.to) !== placeText(s.from))) rows.push({ left: [sp(INDENT, 'faint'), sp(`${placeText(s.from)}에서`, 'faint')] });
-    if (s.reason) rows.push({ left: [sp(INDENT, 'faint'), sp(`“${tidy(s.reason)}”`, 'faint')] });
-    else if (s.kind === 'switch' && s.reason_source === null && s.to?.kind !== 'off_board') rows.push({ left: [sp(INDENT, 'faint'), sp('사유 대기', 'warn')] });
+    if (i && airy) out.push(R([]));
+    out.push(R([timeCell(s, now), cell(iw - tw, placeSpans(s.to))]));
+    // 출발지는 바로 앞 건(시간으로 앞, 목록에서 다음)의 도착지와 다를 때만
+    const before = v.trail[i + 1];
+    if (s.from && (!before || placeText(before.to) !== placeText(s.from))) out.push(R([cell(tw), cell(iw - tw, [sp('← ', 'faint'), sp(placeText(s.from), 'faint')])]));
+    if (wrapWhy && airy && s.reason) {
+      wrap(`“${tidy(s.reason)}”`, iw - tw, 2).forEach((l) => out.push(R([cell(tw), cell(iw - tw, [sp(l, 'faint')])])));
+      return;
+    }
+    const why = whySpans(s);
+    if (why.length) out.push(R([cell(tw), cell(iw - tw, why)]));
   });
+  return out;
+}
+
+// ---- 정리할 것: LEFT OPEN, 그 아래 STALE와 PROPOSALS 소제목 ----
+
+/** rows와, 항목마다 그 항목이 차지하는 줄 [시작, 끝) */
+type AttnRows = { rows: Row[]; blocks: Array<[number, number]> };
+
+/** 항목 한 줄의 세 열: 고른 표시와 시간 | 자리 | 다음 */
+function cols3(iw: number): [number, number, number] {
+  const tw = 6, pw = Math.floor((iw - tw) * 0.42);
+  return [tw, pw, iw - tw - pw];
+}
+
+/** 항목의 첫 줄. ▶는 맨 앞 칸, 시간은 그 뒤 빈칸 다음에 오른쪽 맞춤(네 칸짜리 `방금`도 ▶와 붙지 않는다) */
+function itemHead(iw: number, selected: boolean, time: string, place: Span[], tail: Span[]): Line {
+  const [tw, pw, nw] = cols3(iw);
+  return [
+    cell(tw, [sp(selected ? '▶ ' : '  ', 'strong'), sp(padStartCells(time, 3), 'faint')]),
+    cell(pw, [sp(' ', 'text'), ...place], { right: [sp('  ', 'faint')] }),
+    cell(nw, tail),
+  ];
+}
+
+/** 항목 아래의 곁 줄(왜, ↩, 계기): 자리 열 아래에 편다 */
+function subRow(iw: number, k: string, t: string, role: Role = 'text'): Row {
+  const [tw] = cols3(iw);
+  return R([cell(tw + 1), cell(iw - tw - 1, [sp(k, 'faint'), sp(t, role)])]);
+}
+
+function openRows(o: LeftOpenTask, now: Date, selected: boolean, focused: boolean, iw: number, all: boolean): Row[] {
+  const hd = itemHead(iw, selected, ago(o.left_at, now),
+    [sp(o.project, 'accent'), sp(' / ', 'faint'), sp(o.title, 'strong')],
+    o.next_step ? [sp('다음  ', 'faint'), sp(o.next_step, 'text')] : [sp('다음 행동이 없습니다', 'faint')]);
+  const out: Row[] = [R(hd, selected && focused ? 'sel' : undefined)];
+  if (!selected && !all) return out;
+  // 고른 항목(all이면 모든 항목): 왜와 돌아갈 명령을 편다(면 없이)
+  if (o.next_why) out.push(subRow(iw, '왜    ', o.next_why));
+  const [tw] = cols3(iw);
+  const cmd = tidy(o.return?.command);
+  const r = o.return;
+  if (cmd) wrapCells(cmd, Math.max(10, iw - tw - 7)).forEach((l, i) => out.push(subRow(iw, i ? '      ' : '↩     ', l)));
+  else if (r?.session_id) out.push(subRow(iw, '↩     ', `세션 ${r.session_id.slice(0, 8)}${r.here || !r.host ? '' : ` (${r.host})`}`, 'faint'));
+  else out.push(subRow(iw, '↩     ', '돌아갈 세션이 없습니다', 'faint'));
+  return out;
+}
+
+function staleRows(p: ParkedTask, now: Date, selected: boolean, focused: boolean, iw: number, all: boolean): Row[] {
+  const hd = itemHead(iw, selected, ago(p.parked_at, now), [sp(p.project, 'accent'), sp(' / ', 'faint'), sp(p.title, 'strong')],
+    p.next_step ? [sp('다음  ', 'faint'), sp(p.next_step, 'text')] : []);
+  const out: Row[] = [R(hd, selected && focused ? 'sel' : undefined)];
+  if ((selected || all) && p.resume_when) out.push(subRow(iw, '계기  ', p.resume_when));
+  return out;
+}
+
+function proposalRow(p: ProposalInfo, now: Date, selected: boolean, focused: boolean, iw: number): Row {
+  const hd = itemHead(iw, selected, ago(p.created_at, now), [sp(p.text, 'strong')], [sp(p.kind === 'task' ? 'task 제안' : '에픽 제안', 'faint')]);
+  return R(hd, selected && focused ? 'sel' : undefined);
+}
+
+/** 소제목: kb의 표 머리처럼 굵은 글 + 수. 아래 가는 선은 두지 않는다(띠 안의 소구역이라) */
+const subheading = (iw: number, en: string, ko: string, n: number): Row =>
+  text1(iw, [sp(en, 'strong'), sp(`  ${ko}`, 'faint')], [sp(two(n), 'text')]);
+
+function attnRows(v: View, iw: number, now: Date, selIndex: number, focused: boolean, all = false): AttnRows {
+  const rows: Row[] = [];
+  const blocks: Array<[number, number]> = [];
+  let i = 0;
+  /** 항목 하나를 더한다. lead는 그 앞에 붙는 줄(빈 줄과 소제목) 수: 첫 항목을 고르면 소제목까지 보이게 */
+  const add = (rs: Row[], lead: number) => { blocks.push([rows.length - lead, rows.length + rs.length]); rows.push(...rs); i++; };
+  if (!v.left_open.length) rows.push(text1(iw, [sp('하다 만 task가 없습니다', 'faint')]));
+  for (const o of v.left_open) add(openRows(o, now, i === selIndex, focused, iw, all), 0);
+  const stale = v.parked.filter((p) => p.stale);
+  if (stale.length) {
+    rows.push(R([]), subheading(iw, 'STALE', '오래 내려놓은 task', stale.length));
+    stale.forEach((p, k) => add(staleRows(p, now, i === selIndex, focused, iw, all), k === 0 ? 2 : 0));
+  }
+  if (v.proposals.length) {
+    rows.push(R([]), subheading(iw, 'PROPOSALS', '제안', v.proposals.length));
+    v.proposals.forEach((p, k) => add([proposalRow(p, now, i === selIndex, focused, iw)], k === 0 ? 2 : 0));
+  }
+  return { rows, blocks };
+}
+
+// ---- DOING: 에픽 열 ----
+
+const TASK_LABEL: Partial<Record<TaskState, string>> = { now: 'NOW', open: 'OPEN', park: 'PARK', todo: 'TODO', done: 'DONE' };
+/** 상태 라벨 열 폭 */
+const LABEL_W = 6;
+
+/** task 한 건의 줄들. full이면 제목을 2줄까지, 메모를 6줄까지 꺾는다. */
+function taskRows(t: DoingTask, sole: boolean, iw: number, full: boolean): Row[] {
+  const lw = LABEL_W;
+  const st = TASK_LABEL[t.state] ?? t.state.toUpperCase();
+  const role: Role = t.state === 'now' ? 'ok' : t.state === 'open' ? 'warn' : t.state === 'park' ? 'text' : 'faint';
+  const titleRole: Role = t.state === 'now' || t.state === 'open' ? 'strong' : t.state === 'done' ? 'faint' : 'text';
+  // 에픽과 제목이 같은 하나뿐인 task(sole)는 제목을 생략하고, 라벨 줄에 첫 메모를 바로 붙인다(라벨만 한 줄에 남지 않게)
+  const titles = sole ? [] : full ? wrap(t.title, iw - lw, 2) : [t.title];
+  const rows: Row[] = titles.map((l, i) => text1(iw, [sp(i ? ' '.repeat(lw) : st.padEnd(lw), role), sp(l, titleRole)]));
+  const lead = (): Span => (rows.length ? sp(' '.repeat(lw), 'faint') : sp(st.padEnd(lw), role));
+  const note = (k: string, txt: string | null, max = 2) => {
+    if (!txt) return;
+    wrap(txt, iw - lw - width(k), full ? 6 : max).forEach((l, i) =>
+      rows.push(text1(iw, [lead(), sp(i ? ' '.repeat(width(k)) : k, 'faint'), sp(l, 'text')])));
+  };
+  if (t.state === 'now') note('→ ', t.next_step);
+  if (t.state === 'open') { note('다음 ', t.next_step); note('왜   ', t.next_why); }
+  if (t.state === 'park') { note('다음 ', t.next_step, 1); note('계기 ', t.resume_when, 1); }
+  // 메모도 없으면 라벨 옆에 제목을 그대로 둔다
+  if (!rows.length) rows.push(text1(iw, [sp(st.padEnd(lw), role), sp(t.title, titleRole)]));
   return rows;
+}
+
+/** 에픽 열 하나의 줄들(열 폭 cw, 여백 포함). full이면 끝의 조건을 3줄까지 꺾고 task도 full로. */
+function epicColumn(e: DoingEpic, cw: number, full: boolean): Line[] {
+  const iw = cw - 2;
+  const { done, total } = e.progress;
+  const split = e.split_done && done !== null;
+  const rows: Row[] = [
+    text1(iw, [sp(e.project, 'accent'), sp('  ', 'faint'), sp(e.title, 'strong')], [sp('  ', 'faint'), sp(split ? `${done}/${total}` : `task ${total}`, 'text')]),
+  ];
+  const dk = '끝의 조건  ';
+  if (e.done_when) wrap(e.done_when, iw - width(dk), full ? 3 : 1).forEach((l, i) => rows.push(text1(iw, [sp(i ? ' '.repeat(width(dk)) : dk, 'faint'), sp(l, 'faint')])));
+  if (!split) rows.push(text1(iw, [sp('쪼개는 중', 'warn'), sp('  진척은 다 쪼갠 뒤에', 'faint')]));
+  // 머리와 task 사이의 가는 선이 진척 막대를 겸한다(끝낸 몫만 굵은 선)
+  const f = split && total ? Math.round((done / total) * iw) : 0;
+  rows.push(R([cell(iw, [sp('━'.repeat(f), 'text'), sp('─'.repeat(iw - f), 'line')])]));
+  const [only] = e.tasks;
+  const sole = e.tasks.length === 1 && only !== undefined && tidy(only.title) === tidy(e.title);
+  if (!e.tasks.length) rows.push(text1(iw, [sp('task가 없습니다', 'faint')]));
+  for (const t of e.tasks) rows.push(...taskRows(t, sole, iw, full));
+  if (e.unassigned) rows.push(text1(iw, [sp('+ ', 'faint'), sp(`task 미정 ${e.unassigned}건`, 'text')]));
+  return rows.map((r) => padRow(cw, r));
+}
+
+/** 가로 줄 사이의 경계: 열마다 가는 선. 세로선 자리는 아래 줄에도 세로선이 있으면 ┼, 없으면 ┴ */
+function rowRule(ws: number[], below: number, w: number): Line {
+  const line: Line = [];
+  ws.forEach((cw, k) => {
+    if (k) line.push(cell(1, [sp(k < below ? '┼' : '┴', 'line')]));
+    line.push(cell(cw, [], { fill: { ch: '─', role: 'line' } }));
+  });
+  if (lineW(line) < w) line.push(cell(w - lineW(line)));
+  return line;
+}
+
+/** 에픽 열 수: 폭 108 이상 3열, 70 이상 2열 */
+const epicColsOf = (w: number) => (w >= 108 ? 3 : w >= 70 ? 2 : 1);
+
+/**
+ * 에픽을 자료 순서대로 줄 단위로 놓는다: 왼쪽에서 오른쪽, 다음 줄은 다시 첫 열부터. 자리는 에픽 수와 열 수로만 정해진다.
+ * 가로 줄 사이에는 세로선과 이어지는 가는 선(rowRule)을 두어, 아래 줄 에픽이 위 에픽의 task처럼 읽히지 않게 한다.
+ * firstRow는 첫 가로 줄이 끝나는 줄 번호.
+ */
+function epicGrid(v: View, w: number, full: boolean): { lines: Line[]; firstRow: number } {
+  const n = epicColsOf(w);
+  const ws = split(w, n, 1);
+  const lines: Line[] = [];
+  let firstRow = 0;
+  for (let r = 0; r * n < v.doing.length; r++) {
+    const row = v.doing.slice(r * n, r * n + n);
+    const rw = ws.slice(0, row.length);
+    if (r) lines.push(rowRule(ws, row.length, w));
+    lines.push(...joinCols(row.map((e, k) => epicColumn(e, rw[k] ?? 0, full)), rw, w));
+    if (r === 0) firstRow = lines.length;
+  }
+  return { lines, firstRow };
+}
+
+// ---- TODO, BACKLOG, DONE: 머리 띠 + 표 ----
+
+const DONE_SHOWN = 8;
+
+/** 접힌 표. roomy(rail)에서는 높이가 남으므로 열을 넓게 써서 제목이 잘리지 않게 한다. extra(펼침 3)면 DONE을 다 보이고 끝낸 때를 붙인다. */
+function foldGrid(v: View, w: number, now: Date, extra: boolean, roomy: boolean, air: Air): Line[] {
+  const n = w >= (roomy ? 120 : 96) ? 3 : w >= 64 ? 2 : 1;
+  const shown = extra ? v.done.length : DONE_SHOWN;
+  const ws = split(w, n, 1);
+  type Item = { left: Span[]; right: Span[]; extra?: Span[] };
+  const folded = (list: View['todo']): Item[] => list.map((e) => ({
+    left: [sp(e.project, 'accent'), sp(' / ', 'faint'), sp(e.title, 'text')],
+    right: [sp(`${e.task_count} tasks`, 'faint')],
+  }));
+  const done: Item[] = v.done.slice(0, shown).map((e) => {
+    const age = extra ? ago(e.closed_at, now) : '';
+    return {
+      left: [sp(e.project, 'accent'), sp(' / ', 'faint'), sp(e.title, 'faint')],
+      right: [sp(e.progress.done === null ? `${e.progress.total} tasks` : `${e.progress.done}/${e.progress.total}`, 'faint')],
+      ...(age ? { extra: [sp(`  ${age}`, 'faint')] } : {}),
+    };
+  });
+  if (v.done.length > shown) done.push({ left: [sp(`외 ${v.done.length - shown}개`, 'faint')], right: [] });
+  const specs: Array<{ en: string; ko: string; items: Item[]; n: number }> = [
+    { en: 'TODO', ko: '다음에 할 에픽', items: folded(v.todo), n: v.todo.length },
+    { en: 'BACKLOG', ko: '언젠가 할 에픽', items: folded(v.backlog), n: v.backlog.length },
+    { en: 'DONE', ko: '끝낸 에픽', items: done, n: v.done.length },
+  ];
+  const block = (s: (typeof specs)[number], cw: number): Line[] => {
+    const iw = cw - 2;
+    // 곁 정보(extra)는 제목이 잘리지 않을 때만 붙인다
+    const right = (it: Item) => (it.extra && spansW(it.left) + spansW(it.right) + spansW(it.extra) + 2 <= iw ? [...it.right, ...it.extra] : it.right);
+    const rows = s.items.length ? s.items.map((it) => text1(iw, it.left, [sp('  ', 'faint'), ...right(it)])) : [text1(iw, [sp('없음', 'faint')])];
+    return [...head(cw, { en: s.en, ko: s.ko, n: s.n, focused: false }, air), ...rows.map((r) => padRow(cw, r))];
+  };
+  const lines: Line[] = [];
+  for (let r = 0; r * n < specs.length; r++) {
+    if (r) lines.push(blank(w));
+    const part = specs.slice(r * n, r * n + n);
+    const pw = ws.slice(0, part.length);
+    lines.push(...joinCols(part.map((s, k) => block(s, pw[k] ?? 0)), pw, w));
+  }
+  return lines;
+}
+
+/**
+ * 보드 영역의 내용(DOING 머리 아래): 에픽, 빈 줄 foldGap개, 접힌 표.
+ * minShow: 첫 가로 줄의 에픽 열과 접힌 표의 머리 두어 줄이 보이려면 필요한 줄 수.
+ */
+function boardContent(v: View, w: number, now: Date, d: Detail, roomy: boolean, foldGap: number, air: Air): { lines: Line[]; minShow: number } {
+  const lines: Line[] = [];
+  let first: number;
+  if (!v.doing.length) { lines.push([cell(w, [sp('  착수한 에픽이 없습니다', 'faint')])]); first = lines.length; }
+  else { const g = epicGrid(v, w, d >= 2); lines.push(...g.lines); first = g.firstRow; }
+  lines.push(...blanks(foldGap, w));
+  lines.push(...foldGrid(v, w, now, d >= 3, roomy, air));
+  return { lines, minShow: Math.min(lines.length, first + 1 + 3) };
+}
+
+// ---- 맨 위 제목 띠와 맨 아래 도움말 띠 ----
+
+function header(f: Frame, w: number): Line {
+  const v = f.view;
+  const total = v?.n.total ?? 0;
+  const flash = f.status.ok && f.status.changedAt !== null && f.now.getTime() - f.status.changedAt < FLASH_MS;
+  const state = !f.status.ok ? sp('✕ 닿지 못함', 'bad') : flash ? sp('↻ 갱신됨', 'ok') : sp('● LIVE', 'ok');
+  const right: Span[] = [sp('   ', 'faint'), sp(`정리할 것 ${two(total)}`, total > 0 ? 'warn' : 'faint'), sp('    ', 'faint'), state, sp(`   ${clock(f.now)} `, 'text')];
+  const cur = v?.now ?? null;
+  const left: Span[] = [sp(' KOGUMA', 'strong')];
+  if (cur && v) {
+    // 보드 밖이면 제안의 글은 가장 최근 전환의 도착지에 있다
+    const last = v.trail[0]?.to;
+    const off = last?.kind === 'off_board' ? last.label : null;
+    const since = ago(cur.since, f.now);
+    left.push(sp('    지금  ', 'faint'), ...placeSpans(cur.kind === 'off_board' && off ? { ...cur, label: off } : cur),
+      ...(since ? [sp(since === '방금' ? '  · 방금' : `  · ${since}째`, 'faint')] : []));
+  }
+  return [cell(w, left, { bg: 'chrome', right })];
+}
+
+type Mode = 'wide' | 'stem' | 'trail';
+
+/** 키 안내. w칸에 들어가는 것 중 가장 자세한 것. nchat처럼 세로선으로 가른다. t는 좁은 화면에서만 */
+function footerKeys(wide: boolean, mode: Mode, w: number): Span[] {
+  const t = mode === 'trail' ? '보드' : 'TRAIL';
+  const sets: Array<{ keys: Array<[string, string]>; sep: string }> = [
+    { keys: [['tab', '영역'], ['↑↓', '이동'], ['c', '명령 복사'], ['t', t], ['r', '새로 읽기'], ['q', '나가기']], sep: '  │  ' },
+    { keys: [['tab', '영역'], ['↑↓', '이동'], ['c', '복사'], ['t', t], ['r', '읽기'], ['q', '나가기']], sep: ' │ ' },
+    { keys: [['tab', ''], ['↑↓', ''], ['c', '복사'], ['t', t], ['q', '나가기']], sep: ' │ ' },
+    { keys: [['t', t], ['q', '나가기']], sep: ' │ ' },
+  ];
+  const all = sets.map(({ keys, sep }) => keys.filter(([k]) => k !== 't' || !wide)
+    .flatMap(([k, d], i) => [...(i ? [sp(sep, 'faint')] : []), sp(k, 'strong'), ...(d ? [sp(` ${d}`, 'text')] : [])]));
+  return all.find((x) => spansW(x) <= w) ?? all[all.length - 1] ?? [];
+}
+
+/** 도움말 띠: 왼쪽은 키 안내(복사나 새로 읽기 직후에는 그 결과), 오른쪽은 화면에 없는 PROPOSALS, DUMP, PARKED의 수 */
+function footer(f: Frame, w: number, wide: boolean, mode: Mode): Line {
+  const v = f.view;
+  const pairs: Array<[string, number]> = v ? [['PROPOSALS', v.counts.proposals], ['DUMP', v.counts.dump], ['PARKED', v.counts.parked]] : [];
+  const counts: Span[] = [...pairs.flatMap(([name, n], i) => [...(i ? [sp('   ', 'faint')] : []), sp(`${name} `, 'faint'), sp(two(n), 'text')]), sp(' ', 'faint')];
+  const room = w - 1 - spansW(counts) - 3;
+  const tail: Span[] = f.toast ? [sp(f.toast, 'text')] : footerKeys(wide, mode, room);
+  return [cell(w, [sp(' ', 'faint'), ...tail], { bg: 'chrome', right: counts })];
 }
 
 // ---- 한 장 ----
@@ -305,8 +522,15 @@ function copyTarget(v: View | null, selKey: string | null): Metrics['copy'] {
   return o && command ? { command, title: o.title } : null;
 }
 
-/** 화면 한 장과, 그 화면에서 키를 처리할 때 쓰는 값. */
-export function layout(f: Frame): { screen: Screen; metrics: Metrics } {
+/** 남는 줄 spare를 구역 사이 두 곳에 두 줄까지 나눈다(나머지 rest는 맨 아래 구역이 늘어나 쓴다). */
+function breathe(spare: number): { g1: number; g2: number; rest: number } {
+  const g1 = Math.min(2, Math.floor(spare / 2));
+  const g2 = Math.min(2, spare - g1);
+  return { g1, g2, rest: spare - g1 - g2 };
+}
+
+/** 화면 한 장과, 그 화면에서 키를 처리할 때 쓰는 값과, 고른 배치. */
+export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement: Placement } {
   const { cols, rows, view: v, ui } = f;
   const items = attnKeys(v);
   const sel = resolveSel(items, ui.selKey, ui.selIndex);
@@ -315,56 +539,138 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics } {
     regions: [], focus: ui.focus, ...sel, items, top: { ...zero }, max: { ...zero }, page: { attn: 1, board: 1, trail: 1 }, wide: cols >= WIDE,
     copy: copyTarget(v, sel.selKey),
   };
+  const air0: Air = { band: rows >= 30 ? 1 : 0, top: rows >= 20 ? 1 : 0 };
+  const placement: Placement = { kind: 'small', detail: 0, spare: 0, air: air0.band === 1 };
   if (cols < MIN_COLS || rows < MIN_ROWS) {
     metrics.regions = [ui.focus];
-    return { screen: { kind: 'small', cols, rows, message: { left: [sp(` 화면이 너무 작습니다 (${MIN_COLS}x${MIN_ROWS} 이상)`, 'text')] } }, metrics };
+    return { screen: { kind: 'small', cols, rows, message: [cell(Math.max(1, cols), [sp(` 화면이 너무 작습니다 (${MIN_COLS}x${MIN_ROWS} 이상)`, 'text')])] }, metrics, placement };
   }
   const wide = cols >= WIDE;
-  const mode = wide ? 'wide' : ui.narrow === 'trail' ? 'trail' : 'stem';
+  const mode: Mode = wide ? 'wide' : ui.narrow === 'trail' ? 'trail' : 'stem';
   metrics.regions = mode === 'wide' ? ['attn', 'board', 'trail'] : mode === 'stem' ? ['attn', 'board'] : ['trail'];
-  const focus = metrics.regions.includes(ui.focus) ? ui.focus : metrics.regions[0]!;
+  const focus = metrics.regions.includes(ui.focus) ? ui.focus : metrics.regions[0] ?? ui.focus;
   metrics.focus = focus;
 
-  const trailW = wide ? Math.max(34, Math.floor(cols / 3)) : 0;
-  const leftW = wide ? cols - trailW - 4 : cols - 1;
-  const bodyH = rows - 3;          // 머리 두 줄과 꼬리 한 줄을 뺀 것
-  const stemH = bodyH - 1;         // 몸통 맨 위 빈 줄을 뺀 것
-  const out: Screen = {
-    kind: 'board', cols, rows, header: header(f, wide), footer: footer(f, wide, mode), mode, leftW, trailW, bodyH,
-    attn: null, board: null, trail: null,
-  };
+  const W = cols;
+  const titleAir = rows >= 20 ? 1 : 0;           // 제목 띠 아래 빈 줄
+  const H = rows - 2 - titleAir;                 // 제목 띠와 도움말 띠를 뺀 높이
+  const topH = 1 + air0.top;                     // LEFT OPEN과 TRAIL의 머리 높이
+  const gapOf = (air: Air) => air.band;          // 구역 사이 빈 줄
+  const headOf = (air: Air) => 1 + air.band;     // DOING과 접힌 표의 머리 높이
 
-  const region = (id: RegionId, label: Row, content: Row[], h: number, top: number): RegionModel => {
-    const wh = h - 1;   // 이름표 줄을 뺀 창의 높이
-    const w = win(content.length, wh, top);
-    metrics.top[id] = w.top;
-    metrics.max[id] = maxTop(content.length, wh);
-    metrics.page[id] = Math.max(1, wh - 2);
-    return { id, label, rows: windowRows(content, wh, w) };
-  };
+  const attnHead = (n: number): Head => ({ en: 'LEFT OPEN', ko: '하다 만 task', n, focused: focus === 'attn', tone: 'warn', top: true });
+  const trailHead = (n: number): Head => ({ en: 'TRAIL', ko: '최근 전환', n, focused: focus === 'trail', top: true });
 
+  let body: Line[] = [];
   if (!v) {
     const msg = f.status.ok ? '보드를 읽는 중입니다' : '보드를 읽지 못했습니다';
-    const label = labelRow('LEFT OPEN', '하다 만 task', 0, focus === 'attn');
-    out.attn = { id: 'attn', label, rows: windowRows([{ left: [sp(INDENT, 'faint'), sp(msg, 'faint')] }], stemH - 1, win(1, stemH - 1, 0)) };
-    out.trail = wide ? { id: 'trail', label: labelRow('TRAIL', '최근 전환', 0, focus === 'trail'), rows: windowRows([], stemH - 1, win(0, stemH - 1, 0)) } : null;
-    return { screen: out, metrics };
-  }
+    body = region(W, topH + 1, attnHead(0), [text1(W - 2, [sp(msg, 'faint')])], 0, air0).lines;
+    placement.kind = mode === 'wide' ? 'band' : mode;
+  } else {
+    /** 정리할 것. 높이는 가장 길게 펼쳐지는 항목 기준이다(고른 항목이 바뀔 때 아래가 밀리지 않게). 아래 여백 bottom줄 */
+    const attnOf = (w: number, all = false, bottom = 1) => {
+      const a = attnRows(v, w - 2, f.now, sel.selIndex, focus === 'attn', all);
+      const longest = all ? a.rows.length : items.reduce((n, _, i) => Math.max(n, attnRows(v, w - 2, f.now, i, false).rows.length), a.rows.length);
+      return { a, full: longest + topH + bottom };
+    };
+    const attnRegion = (w: number, h: number, a: AttnRows): Line[] => {
+      const block = a.blocks[sel.selIndex];
+      const top = block ? ensureVisible(a.rows.length, h - topH, ui.top.attn, block[0], block[1]) : ui.top.attn;
+      const r = region(w, h, attnHead(v.left_open.length), a.rows, top, air0);
+      metrics.top.attn = r.top; metrics.max.attn = r.max; metrics.page.attn = Math.max(1, Math.floor((h - topH) / 3));
+      return r.lines;
+    };
+    /** TRAIL. 항목 사이 빈 줄을 둔 채로 다 들어가면 그 모양, 아니면 촘촘하게 */
+    const trailRegion = (w: number, h: number, wrapWhy = false): Line[] => {
+      const airy = trailRows(v, f.now, w - 2, true, wrapWhy);
+      const r = region(w, h, trailHead(v.trail.length), airy.length <= h - topH ? airy : trailRows(v, f.now, w - 2, false), ui.top.trail, air0);
+      metrics.top.trail = r.top; metrics.max.trail = r.max; metrics.page.trail = r.page;
+      return r.lines;
+    };
+    const boardOf = (w: number, d: Detail, roomy: boolean, foldGap: number, air: Air) => boardContent(v, w, f.now, d, roomy, foldGap, air);
+    const board = boardOf(W, 0, false, 1, air0);
+    const boardRegion = (h: number, content: Line[], w: number, air: Air): Line[] => {
+      const hd = head(w, { en: 'DOING', ko: '착수한 에픽', n: v.doing.length, focused: focus === 'board' }, air);
+      const wh = Math.max(0, h - hd.length);
+      const wn = win(content.length, wh, ui.top.board);
+      metrics.top.board = wn.top; metrics.max.board = maxTop(content.length, wh); metrics.page.board = Math.max(1, wh - 2);
+      return h > 0 ? [...hd, ...windowLines(content, wh, w, wn)].slice(0, h) : [];
+    };
 
-  if (mode !== 'trail') {
-    const a = attnContent(v, leftW, f.now, sel.selIndex, focus === 'attn');
-    // 높이는 가장 길게 펼쳐지는 항목을 기준으로 정한다: 고른 항목이 바뀔 때 BOARD가 위아래로 밀리지 않게
-    const longest = items.reduce((n, _, i) => Math.max(n, attnContent(v, leftW, f.now, i, false).rows.length), a.rows.length);
-    const ha = Math.min(longest + 1, Math.floor((stemH - 1) / 2));
-    const hb = stemH - 1 - ha;
-    const block = a.blocks[sel.selIndex];
-    const at = block ? ensureVisible(a.rows.length, ha - 1, ui.top.attn, block[0], block[1]) : ui.top.attn;
-    out.attn = region('attn', labelRow('LEFT OPEN', '하다 만 task', v.left_open.length, focus === 'attn'), a.rows, ha, at);
-    metrics.page.attn = Math.max(1, Math.floor((ha - 1) / 3));
-    out.board = region('board', labelRow('DOING', '착수한 에픽', v.doing.length, focus === 'board'), boardContent(v, f.now), hb, ui.top.board);
+    /**
+     * rail: 왼쪽에 정리할 것, DOING, 접힌 표를 위에서 아래로 쌓고 오른쪽은 TRAIL 한 열이 전체 높이를 쓴다.
+     * 왼쪽이 접힌 상태(펼침 0)로 다 들어갈 때만 쓴다. 그러면 왼쪽은 잘리지 않고 TRAIL은 band보다 길어진다.
+     * 남는 줄은 펼침 3, 2, 1 가운데 들어가는 가장 높은 것에 쓰고, 그래도 남으면 구역 사이와 맨 아래 구역에 쓴다.
+     * 머리 띠 아래 빈 줄(air.band)을 둔 채로 안 들어가면, 그 빈 줄과 구역 사이 빈 줄을 뺀 모양으로 한 번 더 해 본다.
+     * LEFT OPEN과 TRAIL 머리 아래 빈 줄(air.top)은 남긴다.
+     */
+    const railBody = (): Line[] | null => {
+      const tw = Math.min(56, Math.max(40, Math.round(W * 0.32))), lw = W - 1 - tw;
+      const need = (d: Detail, air: Air) => attnOf(lw, d >= 1, 0).full + gapOf(air) + headOf(air) + boardOf(lw, d, true, 1, air).lines.length;
+      const airs: Air[] = air0.band ? [air0, { ...air0, band: 0 }] : [air0];
+      for (const air of airs) {
+        const d = DETAILS.find((x) => need(x, air) <= H);
+        if (d === undefined) continue;
+        const gap = gapOf(air);
+        const { g1, g2, rest } = breathe(Math.max(0, H - need(d, air)));
+        const at = attnOf(lw, d >= 1, 0);
+        const content = boardOf(lw, d, true, 1 + g2, air).lines;
+        const left = [...attnRegion(lw, at.full, at.a), ...blanks(gap + g1, lw), ...boardRegion(H - at.full - gap - g1, content, lw, air)];
+        Object.assign(placement, { kind: 'rail', detail: d, spare: rest, air: air.band === 1 });
+        return joinCols([left, trailRegion(tw, H, true)], [lw, tw], W);
+      }
+      return null;
+    };
+
+    const gap = gapOf(air0);
+    const boardMin = board.minShow + headOf(air0);
+
+    if (mode === 'trail') {
+      placement.kind = 'trail';
+      body = trailRegion(W, H);
+    } else if (mode === 'stem') {
+      placement.kind = 'stem';
+      const { a, full } = attnOf(W);
+      const ha = Math.max(topH + 2, Math.min(full, Math.max(H - gap - boardMin, Math.floor((H - gap) * 0.45)), Math.floor((H - gap) * 0.6)));
+      body = [...attnRegion(W, ha, a), ...blanks(gap, W), ...boardRegion(H - ha - gap, board.lines, W, air0)];
+    } else {
+      const rail = railBody();
+      if (rail) body = rail;
+      else {
+        // band: 정리할 것과 TRAIL이 세로선으로 갈린 두 열, 그 아래 보드
+        placement.kind = 'band';
+        const aw = Math.floor((W - 1) * 0.6), tw = W - 1 - aw;
+        const band = attnOf(aw);
+        const trailNeed = trailRows(v, f.now, tw - 2).length + topH;
+        // 다 들어가면 rail과 같이 남는 줄을 펼침과 구역 사이 빈 줄에 쓴다(다 들어가지 않으면 아래)
+        const fit = (d: Detail) => {
+          const a = attnOf(aw, d >= 1);
+          const hb = Math.max(a.full, 7, trailNeed);
+          return { a, hb, need: hb + gap + headOf(air0) + boardOf(W, d, false, 1, air0).lines.length };
+        };
+        const fd = DETAILS.find((x) => fit(x).need <= H);
+        if (fd !== undefined) {
+          const { a, hb, need } = fit(fd);
+          const { g1, g2, rest } = breathe(H - need);
+          Object.assign(placement, { detail: fd, spare: rest });
+          body = [
+            ...joinCols([attnRegion(aw, hb, a.a), trailRegion(tw, hb)], [aw, tw], W),
+            ...blanks(gap + g1, W),
+            ...boardRegion(H - hb - gap - g1, boardOf(W, fd, false, 1 + g2, air0).lines, W, air0),
+          ];
+        } else {
+          const hb0 = Math.max(topH + 3, Math.min(Math.max(band.full, 7), Math.max(H - gap - boardMin, Math.floor((H - gap) * 0.45))));
+          // 보드가 다 들어가고 남는 줄은 위 줄(정리할 것과 TRAIL)에 준다
+          const spare = H - hb0 - gap - (headOf(air0) + board.lines.length);
+          const hb = hb0 + Math.max(0, Math.min(spare, Math.max(band.full, trailNeed) - hb0));
+          body = [...joinCols([attnRegion(aw, hb, band.a), trailRegion(tw, hb)], [aw, tw], W), ...blanks(gap, W), ...boardRegion(H - hb - gap, board.lines, W, air0)];
+        }
+      }
+    }
   }
-  if (mode !== 'stem') {
-    out.trail = region('trail', labelRow('TRAIL', '최근 전환', v.trail.length, focus === 'trail'), trailContent(v, f.now), stemH, ui.top.trail);
-  }
-  return { screen: out, metrics };
+  while (body.length < H) body.push(blank(W));
+  body = body.slice(0, H);
+
+  const lines: Line[] = [header(f, W), ...blanks(titleAir, W), ...body, footer(f, W, wide, mode)];
+  return { screen: { kind: 'board', cols, rows, lines }, metrics, placement };
 }

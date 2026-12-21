@@ -33,19 +33,22 @@ const num = (v: unknown): number | undefined => {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 };
 
-/** theme을 고른다. auto면 tty일 때 terminal에 배경색을 묻는다. 모르는 이름이면 ThemeError. */
+/**
+ * theme을 고른다. 모르는 이름이면 ThemeError.
+ * stdin과 stdout이 tty면 terminal에 배경색을 묻는다: auto는 그 밝기로 dark나 light를 고르고(--once여도),
+ * 살아 있는 화면의 dark와 light는 띠의 색을 그 배경에서 계산한다. terminal theme과 --once의 dark, light는 묻지 않는다.
+ * 답이 없거나 묻지 않으면 auto는 dark, 띠는 DEFAULT_BG 기준이다.
+ */
 export async function pickTheme(args: BoardArgs, io: BoardIO): Promise<Theme> {
   if (args.theme === true) throw new ThemeError('--theme에 이름이 없습니다');
   const env = io.env ?? process.env;
   const { choice, noColor } = chooseTheme({ flag: typeof args.theme === 'string' ? args.theme : undefined, noColor: Boolean(args.no_color), env, setting: io.setting });
-  let name: ThemeName;
-  if (choice !== 'auto') name = choice;
-  else {
-    const stdin = io.stdin ?? process.stdin;
-    const stdout = io.stdout ?? process.stdout;
-    name = resolveAuto(stdin.isTTY && stdout.isTTY ? await queryBackground(stdin, stdout) : null);
-  }
-  return makeTheme(name, noColor);
+  const stdin = io.stdin ?? process.stdin;
+  const stdout = io.stdout ?? process.stdout;
+  const ask = choice === 'auto' || (choice !== 'terminal' && !args.once);
+  const bg = ask && stdin.isTTY && stdout.isTTY ? await queryBackground(stdin, stdout) : null;
+  const name: ThemeName = choice !== 'auto' ? choice : resolveAuto(bg);
+  return makeTheme(name, noColor, bg);
 }
 
 /** 한 장을 글로 그린다(--once, tty 아님). alternate screen과 입력은 쓰지 않는다. */

@@ -87,7 +87,8 @@ test('고른 항목은 늘 정리할 것 영역 안에 보인다(scroll이 따�
     const { screen } = layout(frame(v, ui, 120, 30));
     assert.equal(screen.kind, 'board');
     if (screen.kind !== 'board') return;
-    const text = screen.attn!.rows.map((r) => r.left.map((s) => s.t).join('')).join('\n');
+    // 화면의 글: 칸마다 왼쪽과 오른쪽 조각
+    const text = screen.lines.map((l) => l.map((c) => [...c.left, ...(c.right ?? [])].map((x) => x.t).join('')).join('')).join('\n');
     assert.match(text, /▶/, `${i}번째 항목이 보인다`);
     ui = press(v, ui, ['down'], 120, 30);
   }
