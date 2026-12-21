@@ -29,7 +29,8 @@ let board: DatabaseSync | null = null, local: DatabaseSync | null = null, opened
 
 function open(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000; PRAGMA foreign_keys = ON;');
+  // busy_timeout이 맨 먼저다: journal_mode도 lock을 잡으므로, 다른 process가 잠근 순간에 열면 기다리지 않고 "database is locked"가 난다
+  db.exec('PRAGMA busy_timeout = 2000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   return db;
 }
 
