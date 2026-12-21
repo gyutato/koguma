@@ -9,7 +9,7 @@
 
 사용자가 승인한 순서: 실험, **MVP**, 일주일 사용 뒤 나머지 P1.
 
-넣는 것: 저장소, CLI, hook, skill, 숫자(`koguma count`, 보드 화면의 머리 줄. 늘 보이는 자리는 아직 없다), 읽기 전용 보드 화면(`koguma board`), 정리 대화의 최소형.
+넣는 것: 저장소, CLI, hook, skill, 숫자(`koguma count`, 보드 화면의 제목 띠. 늘 보이는 자리는 아직 없다), 읽기 전용 보드 화면(`koguma board`), 정리 대화의 최소형.
 
 빼는 것(만들지 않는다. 자리는 남긴다):
 - 보드 화면에서의 편집(FR-11). `koguma board`는 읽기만 한다.
@@ -236,89 +236,112 @@ op 등록: `src/ops/*.ts`는 `export const ops = { "task.done": { run(ctx, args)
 
 ### 6.1 보드 화면 (`koguma board`, `src/tui/`)
 
-terminal 전체 화면(alternate screen)으로 보드를 본다. 읽기 전용이다. ink(React)로 그리고, ANSI를 직접 조립하지 않는다. escape sequence를 직접 쓰는 곳은 `auto`의 배경 질의(`src/tui/osc11.ts`) 하나다. hook과 다른 CLI 명령은 `src/tui/`와 ink, React를 import하지 않는다(`src/cli.ts`의 `board` 분기에서만 dynamic import).
+terminal 전체 화면(alternate screen)으로 보드를 본다. 읽기 전용이다. ink(React)로 그리고, ANSI를 직접 조립하지 않는다. escape sequence를 직접 쓰는 곳은 배경 질의(`src/tui/osc11.ts`) 하나다. hook과 다른 CLI 명령은 `src/tui/`와 ink, React를 import하지 않는다(`src/cli.ts`의 `board` 분기에서만 dynamic import).
 
 #### 자료
 - 화면은 `src/tui/source.ts`의 `Source { rev(): Promise<number>; view(): Promise<View> }`로만 읽는다. `board` 분기가 넣는 실제 구현은 rev를 `koguma watch`처럼 저장소의 `rev`로, 내용을 저장소 층의 `call('view')`로 읽는다. type은 `src/types.ts`의 `View`(6절)이고 화면은 `src/tui/view.ts`의 re-export로만 가져온다.
-- 띄우기 전에 한 번 읽어 첫 frame부터 내용이 있다. 그 뒤 400ms마다 rev를 보고 바뀌었으면 다시 읽고, 5초마다 한 번은 바뀌지 않았어도 읽는다. 읽기는 한 번에 하나만 돈다(앞의 것이 끝나지 않았으면 그 주기는 건너뛴다). 읽지 못하면 마지막 내용을 그대로 두고 머리 줄에 `✕ 닿지 못함`을 보인다.
+- 띄우기 전에 한 번 읽어 첫 frame부터 내용이 있다. 그 뒤 400ms마다 rev를 보고 바뀌었으면 다시 읽고, 5초마다 한 번은 바뀌지 않았어도 읽는다. 읽기는 한 번에 하나만 돈다(앞의 것이 끝나지 않았으면 그 주기는 건너뛴다). 읽지 못하면 마지막 내용을 그대로 두고 제목 띠에 `✕ 닿지 못함`을 보인다.
 - 화면에 넣는 모든 글은 넣기 전에 한 함수(`tidy`)를 거친다: NFC로 정규화, 제어문자(C0, C1, DEL. 줄바꿈과 tab과 ESC 포함)를 빈칸으로, ZWJ와 variation selector(VS15, VS16)와 피부색 수식자를 제거. terminal마다 폭이 갈리는 글자를 없애 어느 terminal에서도 열이 맞게 하려는 것이다.
 
-#### 배치 (B안)
-상자를 쓰지 않는다. 구역은 이름표 줄과 빈 줄로 나눈다.
-- 머리 두 줄.
-  - 첫 줄: `KOGUMA`, 배지 `정리할 것 N`(N이 0이면 배지 없이 faint `정리할 것 0`), 내역을 faint 글로(`하다 만 2 · 제안 1 · 오래 둔 0 · 덤프 3`. 100칸 미만이면 `하다 만 · 제안`만), 오른쪽 끝에 갱신 상태와 시각. 갱신 상태는 `● LIVE`(깜빡이지 않는다), 바뀐 직후 2초 동안 `↻ 갱신됨`(ok), 읽지 못하면 `✕ 닿지 못함`. rev는 보이지 않는다.
-  - 둘째 줄: `지금  <project> / <task>  <경과>째`(경과가 1분 안이면 `방금`). 보드 밖이면 `지금  보드 밖: <제안의 글>`(글은 `trail[0].to.label`에서), 한 번도 없으면 줄을 비운다.
-- 왼쪽 줄기(위에서 아래로, 한 scroll 영역이 아니라 두 영역이다. 아래 "영역과 focus"):
-  1. `LEFT OPEN  하다 만 task ┄┄ 02`: `view.left_open`. 항목은 `시간  제목  project`. 고른 항목은 펼쳐 `다음`, `왜`, `↩ 돌아갈 명령`(길면 줄을 꺾음. 명령이 없으면 `세션 xxxxxxxx`나 `돌아갈 세션이 없습니다`)을 보이고, 고르지 않은 항목은 `다음` 한 줄까지만(2줄).
-  2. `STALE  오래 내려놓은 task ┄┄ NN`: `view.parked` 가운데 `stale`인 것. 항목 아래 `다음`(없으면 `계기`), 고르면 `계기`도. 0건이면 구역을 그리지 않는다.
-  3. `PROPOSALS  제안 ┄┄ 01`: `view.proposals`. 한 줄씩 `시간  글  에픽 제안|task 제안`. 0건이면 그리지 않는다.
-  4. `DOING  착수한 에픽 ┄┄ 03`과 빈 줄 하나, 그 아래 에픽마다 머리 줄(`project  제목` 왼쪽, 진척 오른쪽: 다 쪼갰으면 `■■□□□□□□ 1/4`, 쪼개는 중이면 `task 1 · 쪼개는 중`), `끝의 조건  …`, task 줄(`라벨  제목`). NOW task만 아래 줄에 `→ 다음 행동`. OPEN task는 `· 정리할 것에 있음`, PARK task는 `· <다시 올 계기>`를 붙이고 다음 행동은 생략. `unassigned`가 있으면 `+ task 미정 제안 N`. 에픽과 그 유일한 task의 제목이 같으면 task 줄에는 제목 대신 라벨만 둔다. 에픽 사이에 빈 줄 하나.
-  5. `TODO  다음에 할 에픽`, `BACKLOG  언젠가 할 에픽`, `PARKED  내려놓은 task`(stale이 아닌 것과 DOING에 이미 보인 것은 빼고), `DUMP  덤프`, `DONE  끝낸 에픽`(8개까지, 넘으면 `외 N개`): 한 줄씩. 0건인 구역은 그리지 않는다.
-- TRAIL: 폭이 100칸 이상이면 세로선 `│` 너머 오른쪽 열(폭은 전체의 1/3, 최소 34칸)에 `TRAIL  최근 전환 ┄┄ NN`. 한 건은 `시간 기호 도착지`(⇄ switch, ↩ return, ▶ start) 한 줄과, 출발지가 바로 앞 건의 도착지와 다르면 `<출발지>에서`(faint) 한 줄, 사유가 있으면 `“사유”` 한 줄(사유를 기다리는 switch면 `사유 대기`. 보드 밖으로 간 전환에는 붙이지 않는다). 100칸 미만이면 TRAIL을 숨기고 `t`로 왼쪽 줄기와 바꿔 본다.
-- 영역의 첫 이름표(`LEFT OPEN`, `DOING`, `TRAIL`)는 scroll해도 맨 위에 남는다. 영역에 내용이 더 있으면 그 영역의 마지막 줄에 `↓ N줄 더`, 위로 넘쳤으면 이름표 아래 첫 줄에 `↑ N줄 더`.
-- 꼬리 한 줄: 키 안내(faint, `t`는 좁은 화면에서만). 복사와 새로 읽기의 결과는 꼬리 줄 오른쪽에 2초 보인다.
-- 시간은 고정폭 열에 오른쪽 맞춤이다: 정리할 것은 맨 앞 칸의 `▶` 다음 빈칸 뒤 4칸, TRAIL은 5칸(오늘이면 `15:58`). 형식은 `방금`, `12m`, `2h`, `22h`(48시간 안), `3d`.
-- 상태 라벨은 고정폭 4칸 열: `NOW `, `OPEN`, `PARK`, `TODO`, `DONE`. id(t7, e6, r2)는 화면에 보이지 않는다.
-- 쓰는 기호는 `→ ↩ ⇄ ▶ ● ↻ ✕ ■ □ ┄ │ ↑ ↓ · “ ”`뿐이다. 모두 한 칸 폭이다.
+#### 화면의 틀
+상자를 쓰지 않는다. 화면 바탕은 terminal의 배경 그대로 두고, 구역은 한 줄짜리 띠와 세로 가는 선으로 가른다.
+- 위에서부터 제목 띠 한 줄, 빈 줄 하나(20줄 이상일 때), 본문, 도움말 띠 한 줄. 두 띠는 줄 전체를 `chrome` 바탕으로 칠한다.
+- 구역은 머리 띠 한 줄로 시작한다: 왼쪽에 ` 영어 이름  한글 부제`, 오른쪽 끝에 두 자리 수(`02`). 바탕은 `bar`, focus된 구역의 머리 띠는 `barOn`.
+- 나란한 열은 세로 가는 선 `│`로 가르고, 열 안쪽은 양옆 한 칸씩 비운다.
+- 제목 띠: 왼쪽에 `KOGUMA`와 `지금  <project> / <task>  · <경과>째`(경과가 1분 안이면 `· 방금`). 보드 밖이면 `지금  보드 밖: <제안의 글>`(글은 `trail[0].to.label`에서), task 미정이면 `<project> / <에픽> (task 미정)`, 지금 자리가 없으면 `지금` 이하를 그리지 않는다. 오른쪽에 `정리할 것 NN`, 갱신 상태, 시각(`16:10`). 갱신 상태는 `● LIVE`(깜빡이지 않는다), 바뀐 직후 2초 동안 `↻ 갱신됨`, 읽지 못하면 `✕ 닿지 못함`. rev와 정리할 것의 내역은 보이지 않는다.
+- 도움말 띠: 왼쪽에 키 안내. `tab 영역  │  ↑↓ 이동  │  c 명령 복사  │  r 새로 읽기  │  q 나가기`에서 폭이 모자라면 설명을 줄이고(`c 복사`, `r 읽기`), 다음에는 `tab`과 `↑↓`의 설명과 `r`을 빼고, 마지막에는 `t`와 `q`만 남긴다(넓은 화면에서는 `q`만). `t`는 좁은 화면에서만 보인다(`t TRAIL`, TRAIL을 보는 중이면 `t 보드`). 복사와 새로 읽기의 결과는 키 안내 자리에 2초 보인다. 오른쪽에는 본문에 구역이 없는 것의 수 `PROPOSALS NN   DUMP NN   PARKED NN`.
+
+#### 구역
+- **정리할 것**(머리 `LEFT OPEN  하다 만 task`, 수는 하다 만 task의 수): `view.left_open`. 항목 한 줄은 세 열이다: `▶`와 시간(6칸. 맨 앞 칸에 고른 표시 `▶`, 빈칸 하나, 시간을 3칸에 오른쪽 맞춤. 네 칸인 `방금`은 다음 열 쪽으로 한 칸 넘친다) | 자리 `project / 제목`(남은 폭의 42%) | `다음  <다음 행동>`(없으면 `다음 행동이 없습니다`). 고른 항목(펼침 1 이상이면 모든 항목)은 자리 열 아래에 `왜`와 `↩ 돌아갈 명령`을 편다. 명령은 자르지 않고 꺾으며, 명령이 없으면 `세션 xxxxxxxx`(다른 머신의 세션이면 `(host)`를 붙인다)나 `돌아갈 세션이 없습니다`. 하다 만 task가 없으면 `하다 만 task가 없습니다`.
+  - 같은 구역 안에 빈 줄 하나와 소제목(띠 없는 굵은 글과 수)을 두고 `STALE  오래 내려놓은 task`(`view.parked` 가운데 `stale`인 것. 항목은 자리와 `다음`, 고르면(펼침 1 이상이면 모두) 아래에 `계기`)와 `PROPOSALS  제안`(`view.proposals`. 한 줄씩 `시간 | 글 | 에픽 제안|task 제안`)을 잇는다. 0건이면 소제목도 그리지 않는다.
+- **DOING**(머리 `DOING  착수한 에픽`): 에픽을 열로 놓는다. 열 수는 구역 폭 108칸 이상이면 3, 70칸 이상이면 2, 그 아래는 1이다. 자료 순서대로 왼쪽에서 오른쪽으로 채우고 다음 가로 줄은 다시 첫 열부터다(자리는 에픽 수와 열 수로만 정해진다). 열 사이는 `│`, 가로 줄 사이에는 가는 선 `─` 한 줄을 두며 그 선의 세로선 자리는 아래 줄에도 세로선이 있으면 `┼`, 없으면 `┴`다. 에픽이 없으면 `착수한 에픽이 없습니다`.
+  - 에픽 한 열: 머리 줄(`project  제목` 왼쪽, 진척 오른쪽: 다 쪼갰으면 `1/4`, 쪼개는 중이면 `task N`), `끝의 조건  …`, 쪼개는 중이면 `쪼개는 중  진척은 다 쪼갠 뒤에`, 가는 선 한 줄(진척 막대를 겸해 끝낸 몫만 `━`), task 줄들, `unassigned`가 있으면 `+ task 미정 N건`. task가 없으면 `task가 없습니다`.
+  - task 줄은 `라벨  제목`이다. 라벨은 6칸 열의 `NOW`, `OPEN`, `PARK`, `TODO`, `DONE`. 그 아래 라벨 열을 비우고 메모를 붙인다: NOW는 `→ 다음 행동`, OPEN은 `다음`과 `왜`, PARK는 `다음`과 `계기`.
+  - 에픽과 제목이 같은 하나뿐인 task는 제목 줄을 생략하고 라벨 줄에 첫 메모를 바로 붙인다. 메모도 없으면 라벨 옆에 제목을 둔다.
+- **접힌 표**: `TODO  다음에 할 에픽`, `BACKLOG  언젠가 할 에픽`, `DONE  끝낸 에픽` 세 구역. 저마다 머리 띠(focus를 받지 않는다)와 한 줄씩의 항목(`project / 제목` 왼쪽, `N tasks`나 `4/4` 오른쪽)이고, 0건이면 `없음`. 한 가로 줄에 놓는 구역 수는 폭 96칸 이상(rail 배치에서는 120칸 이상)이면 3, 64칸 이상이면 2, 그 아래는 1이다. DONE은 8개까지(넘으면 `외 N개`) 보인다. PARKED와 DUMP는 구역으로 그리지 않고 도움말 띠의 수로만 보인다(오래 내려놓은 task는 STALE에, 착수한 에픽의 내려놓은 task는 DOING에 보인다).
+- **TRAIL**(머리 `TRAIL  최근 전환`): 한 건은 `시각 기호 도착지` 한 줄이다. 시각은 5칸(오늘이면 `15:58`, 아니면 `22h` 같은 경과), 기호는 `⇄` switch, `↩` return, `▶` start. 도착지는 `project / task`(보드 밖이면 `보드 밖: <글>`). 출발지가 바로 앞 건의 도착지와 다르면 `← <출발지>` 한 줄, 사유가 있으면 `“사유”` 한 줄(사유를 기다리는 switch면 `사유 대기`. 보드 밖으로 간 전환에는 붙이지 않는다). 다 들어가면 항목 사이에 빈 줄을 두고(rail 배치에서는 사유를 두 줄까지 꺾는다), 넘치면 빈 줄 없이 촘촘하게 놓는다. 좁은 화면에서 `t`로 본 TRAIL의 안쪽 폭이 90칸 이상이면 한 건을 한 줄 표(`시각 | 출발지 → 도착지 | 사유`)로 놓는다. 전환이 없으면 `아직 기록된 전환이 없습니다`.
+- 구역에 가린 줄이 있으면 머리 띠는 그대로 두고 창의 첫 줄에 `↑ N줄 위`, 마지막 줄에 `↓ N줄 더`를 보인다.
+- 시간의 형식은 `방금`, `12m`, `2h`, `22h`(48시간 안), `3d`. id(t7, e6, r2)는 화면에 보이지 않는다.
+- 쓰는 기호는 `→ ← ↩ ⇄ ▶ ● ↻ ✕ │ ─ ━ ┼ ┴ ↑ ↓ · “ ”`뿐이다. 모두 한 칸 폭이다.
+- 모든 줄은 폭을 넘지 않는다. 넘는 글은 `…`로 자른다(ink의 `truncate-end`). 돌아갈 명령과 펼침에서 다 보이는 글만 꺾으며, 그 줄 수를 알려고 폭을 직접 잰다(ink와 같은 판의 string-width).
+
+#### 배치
+- **rail**(100칸 이상에서 먼저 해 본다): TRAIL이 오른쪽에서 본문 전체 높이를 쓰는 한 열이다. 폭은 전체의 0.32를 반올림해 40~56칸으로 자르고, 나머지(세로선 한 칸을 뺀 것)가 왼쪽이다. 왼쪽에 정리할 것, DOING, 접힌 표를 위에서 아래로 쌓는다. 왼쪽이 펼침 0으로 다 들어갈 때만 쓴다. 그래서 rail에서는 왼쪽에 가린 줄이 없다.
+- **band**(100칸 이상에서 rail이 안 될 때): 위에 정리할 것(폭의 60%)과 TRAIL을 세로선으로 나란히 두고, 그 아래에 DOING과 접힌 표가 전체 폭을 쓴다.
+- **좁은 화면**(100칸 미만): 정리할 것과 그 아래 보드를 한 줄기로 쌓고 TRAIL은 숨긴다. `t`로 줄기와 TRAIL(전체 폭)을 바꿔 본다.
 - 화면이 60칸이나 12줄보다 작으면 내용 대신 "화면이 너무 작습니다" 안내만 그린다.
-- 모든 줄은 폭을 넘지 않는다. 넘는 글은 `…`로 자른다(ink의 `truncate-end`). 돌아갈 명령만 꺾으며, 그 줄 수를 알려고 폭을 직접 잰다(ink와 같은 판의 string-width).
+
+#### 높이
+- 그리는 줄 수는 늘 rows와 같다. 본문은 rows에서 두 띠와 제목 띠 아래 빈 줄을 뺀 높이다.
+- 머리 띠 아래 빈 줄: LEFT OPEN과 TRAIL은 20줄 이상이면 둔다(focus된 밝은 띠와 고른 줄이 붙어 한 덩이로 보이지 않게). DOING과 접힌 표의 머리 아래와 구역 사이(정리할 것과 DOING 사이)의 빈 줄은 30줄 이상이면 둔다.
+- 정리할 것의 높이는 가장 길게 펼쳐지는 항목을 골랐을 때를 기준으로 정한다(고른 항목이 바뀔 때 아래가 밀리지 않게).
+- **펼침**: 남는 줄은 접혀 있던 내용을 펴는 데 먼저 쓴다. 펼침 1은 정리할 것의 모든 항목이 `왜`와 `↩`를 편다. 펼침 2는 거기에 에픽의 `끝의 조건`(3줄까지), task 제목(2줄까지), 메모(6줄까지)를 꺾어 다 보인다(펼침 1 이하에서는 끝의 조건과 제목은 한 줄, 메모는 두 줄이고 PARK의 메모는 한 줄). 펼침 3은 거기에 DONE을 다 보이고, 제목이 잘리지 않으면 끝낸 때(`30h`)를 붙인다.
+- rail은 펼침 3, 2, 1, 0 가운데 왼쪽에 들어가는 가장 높은 것을 고른다. 머리 아래 빈 줄을 둔 채로 펼침 0도 들어가지 않으면 DOING과 접힌 표의 머리 아래 빈 줄과 구역 사이 빈 줄을 빼고 다시 고른다(LEFT OPEN과 TRAIL 머리 아래 빈 줄은 남긴다). 그래도 들어가지 않으면 band다.
+- 고르고도 남는 줄은 정리할 것과 DOING 사이, DOING의 에픽과 접힌 표 사이에 두 줄까지 두고, 나머지는 맨 아래 구역이 도움말 띠까지 늘어난다. 늘어난 줄은 바로 위 줄의 세로선만 남겨 세로선이 바닥까지 내려온다.
+- band는 위 줄(정리할 것과 TRAIL, 7줄 이상)과 보드가 다 들어가면 rail처럼 펼침과 남는 줄을 쓴다. 다 들어가지 않으면 위 줄은 필요한 높이를 쓰되 보드가 첫 가로 줄의 에픽과 접힌 표의 머리를 보일 자리를 남긴다(그래도 본문의 45%까지는 위 줄이 쓴다). 보드가 다 들어가고 남는 줄은 위 줄에 준다.
+- 좁은 화면의 정리할 것도 같은 방식으로 보드의 자리를 남기되 본문의 45%까지는 쓰고, 60%를 넘지 않는다.
 
 #### 영역과 focus
-- focus를 받는 영역은 셋이다: 정리할 것(LEFT OPEN, STALE, PROPOSALS), BOARD(DOING 이하), TRAIL. `tab`과 `shift+tab`으로 돈다.
-- focus된 영역은 그 첫 이름표를 반전으로 그린다.
-- 정리할 것은 항목 단위로 고른다. 고른 항목은 맨 앞 칸에 `▶`, 정리할 것에 focus가 있으면 그 줄 전체를 `sel`로 그린다(focus가 다른 영역이면 `▶`만). 선택은 순서가 아니라 항목(task_id, proposal id)을 따라가고, 그 항목이 사라지면 같은 자리의 항목으로 간다. BOARD와 TRAIL은 줄 단위로 scroll한다.
-- 왼쪽 줄기의 높이는 정리할 것이 먼저 쓰되 절반을 넘지 않고, 나머지를 BOARD가 쓴다. 정리할 것의 높이는 가장 길게 펼쳐지는 항목을 골랐을 때를 기준으로 정한다(고른 항목이 바뀔 때 BOARD가 밀리지 않게).
+- focus를 받는 영역은 정리할 것(LEFT OPEN, STALE, PROPOSALS), BOARD(DOING 이하), TRAIL 셋이다. 좁은 화면에서는 보이는 영역만 돈다(줄기에서는 정리할 것과 BOARD, TRAIL을 볼 때는 TRAIL). `tab`과 `shift+tab`으로 돈다.
+- focus된 영역은 첫 머리 띠(LEFT OPEN, DOING, TRAIL)를 `barOn`으로 그린다.
+- 정리할 것은 항목 단위로 고른다. 고른 항목은 맨 앞 칸에 `▶`, 정리할 것에 focus가 있으면 그 항목의 첫 줄을 열 폭 전체(양옆 여백 포함) `sel`로 그린다(focus가 다른 영역이면 `▶`만). 선택은 순서가 아니라 항목(task_id, proposal id)을 따라가고, 그 항목이 사라지면 같은 자리의 항목으로 간다. BOARD와 TRAIL은 줄 단위로 scroll한다.
 
 #### 키
 `tab`/`shift+tab` 영역, `↑ ↓`/`j k` 이동, `PgUp PgDn`/`space`, `g G`, `c` 고른 하다 만 task의 돌아갈 명령 복사(pbcopy), `t` TRAIL 바꿔 보기(좁은 화면), `r` 새로 읽기, `q`/`Ctrl+C` 나가기. 한 덩어리로 들어온 여러 키는 모두 차례로 처리한다. 단 키가 아닌 글자가 하나라도 섞인 덩어리(붙여 넣은 글, terminal이 늦게 보낸 답)는 통째로 버린다. 나갈 때(q, signal)는 ink가 alternate screen을 풀고 cursor와 terminal 설정을 되돌린다.
 
 #### 강조
-위계는 밝기 세 단계와 반전으로 만든다. 색(hue)은 상태에만 쓴다.
+위계는 밝기 세 단계와 띠로 만든다. 색(hue)은 project 이름(`accent`)과 상태에만 쓴다.
 
 | 요소 | 역할 |
 |---|---|
-| `KOGUMA`, 구역 이름표(TRAIL 포함), 에픽 제목, NOW task의 제목, 하다 만 task의 제목 | `strong` 굵게 |
-| task 제목(OPEN, PARK), 오래 내려놓은 task의 제목, 다음 행동의 본문, 돌아갈 명령, TRAIL 도착지, 제안의 글, 둘째 줄의 자리 | `text` |
-| 이름표의 한글 부제와 수, 점선, project, 시간, 머리 줄의 내역, `끝의 조건`과 그 글, `다음` `왜` 같은 낱말, `→`, TRAIL 사유와 출발지, TODO와 DONE task의 줄 전체, 키 안내, `↓ N줄 더` | `faint` |
-| 세로선 | `line` |
+| `KOGUMA`, 머리 띠의 영어 이름(LEFT OPEN은 focus일 때만), 소제목, 자리(`project / 제목`)의 제목, 에픽 제목, NOW와 OPEN task의 제목, 제안의 글, `▶`, 키 안내의 키 | `strong` 굵게 |
+| project 이름 | `accent` |
+| 다음 행동, 왜, 계기의 본문, 돌아갈 명령, PARK와 TODO task의 제목, TODO와 BACKLOG 에픽의 제목, 진척 수, 머리 띠의 수, 시각, 진척 막대의 끝낸 몫, 키 안내의 설명, `PARK` 라벨 | `text` |
+| 머리 띠의 한글 부제, `/`, 시간, `지금` `다음` `왜` `↩` `→` `←` 같은 낱말, `끝의 조건`과 그 글, TRAIL의 시각과 기호와 출발지와 사유, DONE task와 DONE 에픽, `N tasks`, 도움말 띠의 구역 이름, `↑ N줄 위` `↓ N줄 더`, 안내 글, `TODO`와 `DONE` 라벨 | `faint` |
+| 세로선, 가로 가는 선, 진척 막대의 남은 몫 | `line` |
 | `NOW` 라벨, `● LIVE`, `↻ 갱신됨` | `ok` |
-| `OPEN` 라벨, `정리할 것 N` 배지(반전), `사유 대기`, `쪼개는 중` | `warn` |
+| `LEFT OPEN` 머리, `OPEN` 라벨, `정리할 것 NN`(0이면 `faint`), `사유 대기`, `쪼개는 중` | `warn` |
 | `✕ 닿지 못함` | `bad` |
-| `PARK` 라벨 | `text` |
-| `TODO`와 `DONE` 라벨 | `faint` |
-| 고른 줄 | `sel`(fg와 bg) |
-| focus된 이름표 | `strong`의 반전 |
 
-굵게는 `strong`에만 쓴다. TRAIL의 내용에는 굵게를 쓰지 않는다. `dark`와 `light`의 반전(배지, focus된 이름표)은 SGR 7이 아니라 fg를 `sel`의 fg로, bg를 그 역할의 색으로 직접 준다(SGR 7이면 글자색이 terminal의 배경색이 된다). `terminal`은 inverse를 쓴다.
+| 바탕 | 칠하는 곳 |
+|---|---|
+| `chrome` | 제목 띠와 도움말 띠(줄 전체) |
+| `bar` | 구역 머리 띠, 접힌 표의 머리 띠 |
+| `barOn` | focus된 영역의 머리 띠 |
+| `sel` | 정리할 것에 focus가 있을 때 고른 항목의 첫 줄 |
+
+굵게는 `strong`에만 쓴다. 바탕 위의 글은 그 바탕에 맞춘 색을 쓴다(아래 theme).
 
 #### theme
-- 색은 값이 아니라 역할로 쓴다. 역할: `strong`, `text`, `faint`, `line`, `ok`, `warn`, `bad`, `sel`(fg, bg). component는 hex를 직접 쓰지 않고 theme의 역할만 쓴다(`src/tui/theme.ts`).
-- `dark`와 `light`에서는 화면의 모든 보이는 글자에 theme의 fg를 준다. terminal의 기본 글자색에 맡기는 글자가 없다. 배경은 칠하지 않는다(반전과 `sel`만 bg를 직접 준다).
-- 내장 theme(값은 배경 `#060A07`과 `#1A1B26`, light는 흰 배경에서 WCAG 대비를 재서 정했다. strong 13 이상, text 8 이상, faint 4~6, line 2~3, 이웃한 단계끼리 1.5배 이상. `test/tui/theme.test.ts`가 다시 계산한다):
+- 색은 값이 아니라 역할로 쓴다. 글자의 역할은 `strong`, `text`, `faint`, `line`, `ok`, `warn`, `bad`, `accent`, 바탕의 역할은 `chrome`, `bar`, `barOn`, `sel`이다. component는 hex를 직접 쓰지 않고 theme의 `fg(역할, 바탕)`과 `bg(바탕)`만 쓴다(`src/tui/theme.ts`).
+- `dark`와 `light`에서는 화면의 모든 보이는 글자에 theme의 fg를 준다. terminal의 기본 글자색에 맡기는 글자가 없다. 바탕은 위 표의 네 곳만 칠한다.
+- 내장 palette(값은 배경 `#060A07`과 `#1A1B26`, light는 흰 배경에서 WCAG 대비를 재서 정했다. strong 13 이상, text 8 이상, faint 4~6, line 2~3, 이웃한 단계끼리 1.5배 이상, ok, warn, bad, accent는 4.5 이상. `test/tui/theme.test.ts`가 다시 계산한다):
 
-  | | strong | text | faint | line | ok | warn | bad | sel fg / bg |
-  |---|---|---|---|---|---|---|---|---|
-  | `dark`(기본) | `#F2F2F2` | `#B8B8B8` | `#858585` | `#555555` | `#6CCB7E` | `#E5B454` | `#F0706A` | `#0B0B0B` / `#D0D0D0` |
-  | `light` | `#111111` | `#3A3A3A` | `#767676` | `#A8A8A8` | `#1A7F37` | `#9A6700` | `#CF222E` | `#FFFFFF` / `#3A3A3A` |
+  | | strong | text | faint | line | accent | ok | warn | bad | sel fg / bg | sel 위 faint |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | `dark`(기본) | `#F2F2F2` | `#B8B8B8` | `#858585` | `#5C5C5C` | `#8CC4EC` | `#6CCB7E` | `#E5B454` | `#F0706A` | `#0B0B0B` / `#D0D0D0` | `#4A4A4A` |
+  | `light` | `#111111` | `#3A3A3A` | `#767676` | `#A6A6A6` | `#1F64A6` | `#1A7F37` | `#9A6700` | `#CF222E` | `#FFFFFF` / `#3A3A3A` | `#C4C4C4` |
 
-  `terminal`: 색 값을 쓰지 않는다. strong은 굵게, text는 기본 글자색, faint와 line은 dim, ok와 warn과 bad는 ANSI green, yellow, red, sel과 focus는 inverse. `NO_COLOR`(값이 비어 있지 않을 때)나 `--no-color`면 이 theme에서 ANSI 색까지 뺀다(굵게, dim, inverse는 남긴다).
+- 띠의 색: `bar`와 `chrome`은 terminal의 배경색에 dark는 흰색 13%, light는 검정 9%를 섞은 색이다. 배경색을 모르면(묻지 않았거나 답이 없으면) dark는 `#0B0B0B`, light는 `#FFFFFF`를 배경으로 친다. `barOn`과 `sel`은 palette의 sel bg다.
+- 바탕 위의 글: `sel`과 `barOn` 위에서는 sel fg(`faint`와 `line`은 sel 위 faint)를 쓰고 `strong`은 굵게 둔다. `bar`와 `chrome` 위에서는 역할의 색을 `strong` 쪽으로 1/20씩 옮겨 그 띠와의 대비가 4.5 이상(`faint`는 4.0 이상)이 되는 첫 색을 쓴다.
+- `terminal`: 색 값과 바탕색을 쓰지 않는다. strong은 굵게, text는 기본 글자색, faint와 line은 dim, ok, warn, bad, accent는 ANSI green, yellow, red, cyan. `chrome`, `barOn`, `sel`은 inverse이고 그 위의 글에는 색과 dim을 쓰지 않는다(strong의 굵게는 남는다). `bar`는 밑줄이다. `NO_COLOR`(값이 비어 있지 않을 때)나 `--no-color`면 이 theme에서 ANSI 색까지 뺀다(굵게, dim, inverse, 밑줄은 남긴다).
 - 고르는 순서: `--theme <dark|light|terminal|auto>` > 환경 변수 `KOGUMA_THEME` > 설정 `theme` > `auto`. 모르는 이름은 어느 자리에 있든 `koguma board: 모르는 theme입니다 ...`를 stderr에 쓰고 exit 2. `NO_COLOR`와 `--no-color`는 이 순서보다 앞선다.
 - 설정은 `koguma settings set theme <dark|light|terminal|auto>`. 값의 목록은 ops가 `src/tui/`를 읽지 않도록 `src/narrow.ts`의 `THEME_CHOICES`에 있다. schema에 첫 값의 행이 없어 처음 정할 때 행을 만들며, 그 전에는 `settings get`에 나오지 않는다(없으면 `auto`).
-- `auto`는 stdin과 stdout이 tty일 때 terminal에 배경색을 묻는다: OSC 11 질의 뒤에 DA1(`ESC [ c`)을 이어 보내고 DA1의 답이 올 때까지 읽는다. terminal은 차례대로 답하므로 DA1의 답이 오면 OSC 11의 답은 이미 왔거나(그 색) 오지 않는다(dark). 둘 다 1초 안에 답이 없으면 dark. 답의 밝기로 text의 대비가 더 큰 쪽(dark나 light)을 고른다. tty가 아니면 dark. 답은 ink처럼 `readable`과 `read()`로 읽고, 끝나면 stdin을 `pause()`가 아니라 `unref()`로 놓는다(ink가 raw mode를 켤 때 `ref()`로 이어받는다).
+- 배경 질의: stdin과 stdout이 tty면 terminal에 배경색을 묻는다. `auto`는 `--once`여도 묻고 답의 밝기로 text의 대비가 더 큰 쪽(dark나 light)을 고른다(답이 없거나 tty가 아니면 dark). `dark`와 `light`는 살아 있는 화면에서만 물어 띠의 색을 계산한다. `terminal`(`NO_COLOR` 포함)은 묻지 않는다. 묻는 법: OSC 11 질의 뒤에 DA1(`ESC [ c`)을 이어 보내고 DA1의 답이 올 때까지 읽는다. terminal은 차례대로 답하므로 DA1의 답이 오면 OSC 11의 답은 이미 왔거나(그 색) 오지 않는다. 둘 다 1초 안에 답이 없으면 답이 없는 것으로 친다. 답은 ink처럼 `readable`과 `read()`로 읽고, 끝나면 stdin을 `pause()`가 아니라 `unref()`로 놓는다(ink가 raw mode를 켤 때 `ref()`로 이어받는다).
 - 사용자가 색을 덮어쓰는 설정은 없다.
 
 #### `--once`
-`koguma board --once [--cols N] [--rows N] [--theme 이름] [--no-color]`는 한 장을 그려 stdout에 내고 끝낸다. tty가 아니어도 같다. 기본 크기는 tty면 그 크기, 아니면 120×40. alternate screen과 입력 처리를 쓰지 않는다. 테스트와 문서의 그림이 이것으로 화면을 뜬다. `FORCE_COLOR=3`을 늘 정하므로 pipe로 보내도 색과 굵게가 나간다(색을 빼는 길은 `NO_COLOR`와 `--no-color`).
+`koguma board --once [--cols N] [--rows N] [--theme 이름] [--no-color]`는 한 장을 그려 stdout에 내고 끝낸다. tty가 아니어도 같다. 기본 크기는 tty면 그 크기, 아니면 120×40. alternate screen과 입력 처리를 쓰지 않는다. 테스트와 문서의 그림이 이것으로 화면을 뜬다. `FORCE_COLOR=3`을 늘 정하므로 pipe로 보내도 색과 굵게가 나간다(색을 빼는 길은 `NO_COLOR`와 `--no-color`). `--once`의 `dark`와 `light`는 배경을 묻지 않아 띠가 기본 배경(`#0B0B0B`, `#FFFFFF`) 기준이다(`auto`는 tty면 물은 배경 기준).
 
 #### ink로 그릴 때 지킬 것
 - render option은 `alternateScreen: true`, `incrementalRendering: true`, `exitOnCtrlC: true`, `patchConsole: false`. alternate screen과 cursor의 진입과 복구는 ink에 맡기고 직접 쓰지 않는다.
-- 그리는 높이는 늘 rows 이하다. 넘치면 갱신마다 화면 전체를 지워 깜박인다. 목록은 보이는 줄만 잘라 그린다. 줄마다 고정 폭 Box, 고정 폭 Box에는 `flexShrink={0}`.
+- 그리는 높이는 늘 rows 이하다. 넘치면 갱신마다 화면 전체를 지워 깜박인다. 화면 한 장은 `layout`(순수 함수)이 줄마다 고정 폭 칸의 나열로 만들고, 한 줄의 칸 폭을 더하면 cols다. 목록은 보이는 줄만 잘라 넣는다. 줄마다 고정 폭 Box, 고정 폭 Box에는 `flexShrink={0}`.
+- 바탕을 칠하는 칸은 칸 폭 전체를 글로 채운 Text 하나로 그리고, 그 안의 조각마다 바탕 style을 다시 준다. 바탕 없이 빈 Box를 두면 바탕이 끊기고, 바깥 Text에 준 dim은 terminal theme에서 줄 전체로 번진다.
 - `useInput`의 `input`은 여러 글자일 수 있으므로 글자마다 처리한다(위 "키"의 덩어리 규칙).
 - `NO_COLOR`는 앱이 처리한다(ink는 무시한다). 색 수준은 `FORCE_COLOR=3`으로 고정한다(truecolor가 낮춰지지 않게).
 - ink와 React를 읽기 전에 `NODE_ENV=production`과 `FORCE_COLOR`를 정한다(`src/tui/env.ts`). tsc는 JSX를 쓰는 module의 맨 위에 `react/jsx-runtime` import를 넣으므로, 진입(`src/tui/main.ts`)에는 JSX를 쓰지 않고 `env.ts`를 먼저 import한다.
 - tty가 아니거나 `--once`면 `renderToString`으로 그리고, component는 크기를 prop으로 받는다.
-- 개발과 시험: `node dist/src/tui/dev/main.js <typical|empty|many|nasty|파일.json> [--once ...]`. fixture의 글은 모두 지어낸 것이다.
-
+- 개발과 시험: `npm run build` 뒤 `node build/src/tui/dev/main.js <typical|empty|many|nasty|파일.json> [--once ...] [--theme ...]`. fixture의 글은 모두 지어낸 것이다.
 
 ## 7. hook의 판정
 
@@ -517,3 +540,16 @@ SessionStart에서 차례로 본다. 맞으면 `hook.prompt`에 `spawned: true`(
   - user가 아닌 세션(spawned 등)도 입력 때 `responding = 1`이 된다(띄운 세션이 응답하는 동안 일하는 중으로 센다).
 - 2026-12-18 GUI를 걷어내고 TUI로 옮김: Electron 앱(`app/`)을 지우고 보드 화면은 `koguma board`(6.1절)가 된다. 저장소 층, hook, plugin은 그대로다. 이 문서의 앞선 변경 기록에 나오는 앱 이야기는 그때의 사실로 남긴다.
 - 2026-12-18 TypeScript로 옮긴 본체와 ink 화면을 합침: 6.1절을 ink로 만든 화면(B안, theme)에 맞춰 다시 씀. 설정 `theme`을 더함(`settings set theme`, 처음 정할 때 행을 만든다). 남아 있던 `.js` 파일 이름을 `.ts`로. 9절의 test glob이 `test/tui/`도 잡는다.
+- 2026-12-21 보드 화면을 사용자가 고른 prototype V10에 맞춤: 6.1절을 다시 씀.
+  - 상자 없이 이름표 줄과 빈 줄로 나누던 B안을 버리고 한 줄 띠(제목 띠, 구역 머리 띠, 도움말 띠)와 세로 가는 선으로 가른다. 이유: 사용자가 여러 안을 실제 자료로 띄워 보고 nchat식 띠와 세로선을 골랐다.
+  - "배경은 칠하지 않는다"를 버리고 띠와 고른 줄에만 바탕을 칠한다(화면 바탕은 terminal 그대로). 이유: 띠가 구역의 경계와 focus를 맡아 상자 없이도 구역이 갈린다.
+  - 넓은 화면은 TRAIL을 오른쪽 전체 높이 열로 두는 rail 배치를 먼저 쓰고, 왼쪽이 접힌 채로 다 들어가지 않을 때만 band 배치(정리할 것과 TRAIL이 위, 보드가 아래)로 간다. 이유: 넓은 화면의 높이를 TRAIL에 주면서 왼쪽은 잘리지 않게.
+  - 남는 줄은 펼침(정리할 것, 에픽의 메모, DONE 순), 구역 사이 빈 줄, 맨 아래 구역 늘이기 순으로 쓴다. 이유: 흘끗 볼 때 더 보이면 좋은 것부터 채우고, 남은 빈 자리는 세로선이 바닥까지 내려와 칸으로 보이게.
+  - 에픽은 자료 순서대로 줄 단위로 놓고 가로 줄 사이에 세로선과 이어지는(`┼`, `┴`) 가는 선을 둔다. 진척은 `■□` 막대 대신 에픽 머리 아래 가는 선의 끝낸 몫(`━`)과 `1/4`로 보인다. 이유: 아래 줄의 에픽이 위 에픽의 task처럼 읽히지 않게, 경계선 하나가 진척을 겸하게.
+  - 제목 띠에 정리할 것의 내역을 두지 않고, PARKED와 DUMP는 구역 대신 도움말 띠의 수로만 보인다. DOING의 OPEN task에는 `· 정리할 것에 있음` 대신 `다음`과 `왜`를 붙인다. 이유: prototype에서 사용자가 본 모양 그대로다(내역은 정리할 것 구역이 이미 보인다).
+  - 글자의 역할에 `accent`(project 이름)를, 바탕의 역할에 `chrome`, `bar`, `barOn`을 더했다. 이유: project 이름이 TRAIL, 정리할 것, 에픽에 걸쳐 같은 project를 눈으로 잇게 해 목록을 훑기 쉬웠다.
+  - `dark`와 `light`의 띠 색은 terminal의 실제 배경에서 계산하고, 띠 위 글은 대비 하한(4.5, faint 4.0)까지 strong 쪽으로 옮긴다. 그래서 살아 있는 화면에서는 `dark`와 `light`도 배경을 묻는다. 이유: 고정 색의 띠는 terminal의 배경에 따라 튀거나 묻히고, 띠 위 글이 읽히는 하한을 어느 배경에서나 지키려면.
+  - palette의 line을 dark `#5C5C5C`, light `#A6A6A6`로 올렸다. 이유: 세로선이 화면의 뼈대가 되었다.
+  - `terminal` theme은 띠를 inverse로, 구역 머리 띠를 밑줄로 그린다. 이유: 색 값과 바탕색을 쓰지 않는다는 약속을 지키면서 띠를 보이게.
+  - "TRAIL의 내용에는 굵게를 쓰지 않는다"를 버린다: 자리(`project / 제목`)의 제목은 어디서나 `strong`. 이유: 자리의 표기를 한 가지로.
+  - 가린 줄의 안내는 위쪽이 `↑ N줄 위`다(아래는 그대로 `↓ N줄 더`).
