@@ -78,7 +78,7 @@ test('view: 계약 6절의 필드 이름과 모양', async () => {
   assert.deepEqual(v.n, { total: 5, open: 2, proposals: 2, unassigned: 1, stale_park: 1 });
   assert.equal(v.n.total, v.n.open + v.n.proposals + v.n.stale_park);
 
-  assert.deepEqual(keys(v.now), ['epic', 'epic_id', 'kind', 'project', 'session_id', 'since', 'task', 'task_id']);
+  assert.deepEqual(keys(v.now), ['epic', 'epic_id', 'kind', 'label', 'project', 'session_id', 'since', 'task', 'task_id']);
   assert.deepEqual([v.now?.kind, v.now?.session_id, v.now?.project], ['off_board', 'D', null]);
   assert.deepEqual(v.last_board_task, { task_id: `t${ids.t3}`, project: 'qua', epic: '장기 task 추적기', task: 'sqlite 추적기 구상' });
 
@@ -202,7 +202,7 @@ test('show: W1의 순서(최근 전환, 하다 만 task, Doing, Todo, Backlog, D
   const pos = heads.map((h) => text.indexOf(h));
   assert.ok(pos.every((p) => p > 0), JSON.stringify(pos));
   assert.deepEqual([...pos].sort((a, b) => a - b), pos);
-  assert.ok(text.startsWith('정리할 것 5 (하다 만 task 2, 제안 2, 오래 내려놓음 1)\n지금: 보드 밖 (12분째)'));
+  assert.ok(text.startsWith('정리할 것 5 (하다 만 task 2, 제안 2, 오래 내려놓음 1)\n지금: 보드 밖 "북마크 요약 알림 봇" (12분째)'));
   assert.match(text, /OPEN {2}t\d+ trace 추적\n {12}다음: 요청 한 건의 경로를 끝까지 따라가기 \(왜: 어디서 끊기는지 알아야 함\)/);
   assert.match(text, /PARK {2}t\d+ 문서화\n {12}다음: 목차부터 적기 \(계기: 구조 파악이 끝나면\)/);
   assert.match(text, /task 미정 1건/);
@@ -229,4 +229,17 @@ test('trail의 보드 밖: 그 제안이 채택되었으면 그 에픽이 adopte
   const got = await offs();
   assert.ok(got.length >= 2);
   for (const [label, adopted] of got) assert.deepEqual(adopted, to, `${label}`);
+});
+
+test('now의 보드 밖: task를 끝낸 뒤 시작해 전환 기록이 없어도, 그 세션이 낸 제안의 글이 label이다', async () => {
+  const { db, ids } = await board();
+  await work('B', { task: `t${ids.t3}` });
+  await call('task.done', { session: 'B' });
+  const before = ops.view.run(ctxOf(db));
+  assert.equal(before.now, null);
+  later(12);
+  await work('E', { off_board: true, propose: '사진 정리' });
+  const v = ops.view.run(ctxOf(db));
+  assert.equal(v.trail[0]?.id, before.trail[0]?.id, '빈 자리에서 시작한 일은 전환으로 기록하지 않는다');
+  assert.deepEqual([v.now?.kind, v.now?.session_id, v.now?.label], ['off_board', 'E', '사진 정리']);
 });

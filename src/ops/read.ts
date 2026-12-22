@@ -80,13 +80,17 @@ function adoptedEpic(db: DatabaseSync, label: string): TrailPlace['adopted'] {
     (r) => ({ epic_id: fmtId('epic', num(r, 'id')), project: text(r, 'project') })) ?? null;
 }
 
+/** 보드 밖이나 task 미정인 자리의 이름: 그 세션이 at까지 그 자리에서 마지막으로 낸 제안의 글. */
+function proposalLabel(db: DatabaseSync, kind: PlaceKind, sessionId: string | null, at: string): string | null {
+  if (kind !== 'off_board' && kind !== 'unassigned') return null;
+  return maybe(db.prepare('SELECT text FROM proposal WHERE session_id = ? AND source = ? AND created_at <= ? ORDER BY id DESC LIMIT 1')
+    .get(sessionId, kind, at), (r) => text(r, 'text')) ?? null;
+}
+
 /** 전환 기록의 한쪽. 보드 밖과 task 미정은 그 자리에서 낸 제안의 글을 label로 붙인다. */
 function trailPlace(db: DatabaseSync, kind: PlaceKind, epicId: number | null, taskId: number | null, sessionId: string | null, at: string): TrailPlace {
   const info = placeInfo(db, kind, epicId, taskId);
-  const label = kind === 'off_board' || kind === 'unassigned'
-    ? maybe(db.prepare('SELECT text FROM proposal WHERE session_id = ? AND source = ? AND created_at <= ? ORDER BY id DESC LIMIT 1')
-      .get(sessionId, kind, at), (r) => text(r, 'text')) ?? null
-    : null;
+  const label = proposalLabel(db, kind, sessionId, at);
   return { ...info, label, adopted: kind === 'off_board' && label ? adoptedEpic(db, label) : null };
 }
 
@@ -122,7 +126,10 @@ function taskWithPlace(r: Row): TaskWithPlace { return { ...taskRow(r), epic: te
 export function buildView(ctx: Ctx): View {
   const { db } = ctx;
   const focus = maybe(db.prepare('SELECT * FROM focus WHERE id = 1').get(), focusRow);
-  const now: NowPlace | null = focus ? { ...placeInfo(db, focus.kind, focus.epic_id, focus.task_id), session_id: focus.session_id, since: focus.since } : null;
+  const now: NowPlace | null = focus ? {
+    ...placeInfo(db, focus.kind, focus.epic_id, focus.task_id), session_id: focus.session_id, since: focus.since,
+    label: proposalLabel(db, focus.kind, focus.session_id, ctx.now),
+  } : null;
 
   let last: LastBoardTask | null = null;
   if (now?.kind !== 'task') {
@@ -201,7 +208,7 @@ function clock(iso: string, now: string): string {
   return d.toDateString() === n.toDateString() ? hm : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
 }
 
-/** 곳 하나를 글로. 지금 있는 곳(now)에는 label이 없다 */
+/** 곳 하나를 글로 */
 function placeText(p: { kind: PlaceKind; project: string | null; epic: string | null; task: string | null; label?: string | null } | null): string {
   if (!p) return '-';
   if (p.kind === 'off_board') return p.label ? `보드 밖 "${p.label}"` : '보드 밖';

@@ -450,11 +450,8 @@ function header(f: Frame, w: number): Line {
   const cur = v?.now ?? null;
   const left: Span[] = [sp(' KOGUMA', 'strong')];
   if (cur && v) {
-    // 보드 밖이면 제안의 글은 가장 최근 전환의 도착지에 있다
-    const last = v.trail[0]?.to;
-    const off = last?.kind === 'off_board' ? last.label : null;
     const since = ago(cur.since, f.now);
-    left.push(sp('    지금  ', 'faint'), ...placeSpans(cur.kind === 'off_board' && off ? { ...cur, label: off } : cur),
+    left.push(sp('    지금  ', 'faint'), ...placeSpans(cur),
       ...(since ? [sp(since === '방금' ? '  · 방금' : `  · ${since}째`, 'faint')] : []));
   }
   return [cell(w, left, { bg: 'chrome', right })];

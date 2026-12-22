@@ -524,6 +524,13 @@ test('돌아갈 명령은 자르지 않고 꺾는다', () => {
   assert.ok(cont >= 2, '80칸에서 두 줄 넘게 꺾인다');
 });
 
+test('제목 띠의 보드 밖: 최근 전환의 도착지가 다른 보드 밖의 일이어도 지금 하는 일의 이름을 보인다', () => {
+  const v = fixture('typical', NOW);
+  v.now = { kind: 'off_board', project: null, epic: null, epic_id: null, task: null, task_id: null, label: '새로 꺼낸 일', session_id: 's-2', since: NOW.toISOString() };
+  v.trail[0]!.to = { ...v.now, label: '앞서 하던 일', adopted: null };
+  assert.match(lines(strip(draw(v, 120, 41, dark)))[0]!, /지금 {2}보드 밖: 새로 꺼낸 일 {2}· 방금/);
+});
+
 test('비어 있는 보드: 안내 글, 제목 띠에 지금 자리 없음, 접힌 표는 없음', () => {
   const out = strip(draw(fixture('empty', NOW), 80, 24, dark));
   assert.match(lines(out)[0]!, /^ KOGUMA +정리할 것 00/);
