@@ -224,6 +224,15 @@ test('펼침: 남는 줄은 정리할 것, 에픽의 메모, DONE 순으로 편�
   assert.doesNotMatch(d0, /4\/4 {2}30h/);
 });
 
+test('정리할 것의 높이는 가장 길게 펼쳐지는 항목 기준: 무엇을 골라도 아래 구역이 밀리지 않는다', () => {
+  for (const name of ['typical', 'many', 'nasty'] as const) for (const [c, r] of [[80, 60], [120, 40], [200, 60]] as const) {
+    const v = fixture(name, NOW);
+    const n = v.left_open.length + v.parked.filter((p) => p.stale).length + v.proposals.length;
+    const at = Array.from({ length: n }, (_, selIndex) => lines(strip(draw(v, c, r, dark, { selKey: null, selIndex }))).findIndex((l) => l.startsWith(' DOING')));
+    assert.deepEqual([...new Set(at)].length, 1, `${name} ${c}x${r}: ${at.join(' ')}`);
+  }
+});
+
 test('남는 줄: 구역 사이에 두 줄까지 두고, 나머지는 맨 아래 구역이 늘어나 세로선이 바닥까지 내려온다', () => {
   const v = fixture('typical', NOW);
   const p = placementOf(v, 160, 50);

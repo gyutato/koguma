@@ -570,7 +570,12 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
     /** 정리할 것. 높이는 가장 길게 펼쳐지는 항목 기준이다(고른 항목이 바뀔 때 아래가 밀리지 않게). 아래 여백 bottom줄 */
     const attnOf = (w: number, all = false, bottom = 1) => {
       const a = attnRows(v, w - 2, f.now, sel.selIndex, focus === 'attn', all);
-      const longest = all ? a.rows.length : items.reduce((n, _, i) => Math.max(n, attnRows(v, w - 2, f.now, i, false).rows.length), a.rows.length);
+      // 펼친 항목 하나를 뺀 나머지는 한 줄씩이다. 항목마다 목록 전체를 다시 짜면 항목 수의 제곱으로 느려진다
+      const rowsOf = [
+        ...v.left_open.map((o) => openRows(o, f.now, true, false, w - 2, false).length),
+        ...v.parked.filter((p) => p.stale).map((p) => staleRows(p, f.now, true, false, w - 2, false).length),
+      ];
+      const longest = all || !items.length ? a.rows.length : a.rows.length - (rowsOf[sel.selIndex] ?? 1) + Math.max(1, ...rowsOf);
       return { a, full: longest + topH + bottom };
     };
     const attnRegion = (w: number, h: number, a: AttnRows): Line[] => {

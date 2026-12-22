@@ -176,6 +176,51 @@ test('rev가 그대로면 다시 읽지 않고, 5초 주기 읽기(rereadMs)는 
   app2.unmount();
 });
 
+test('가만히 있으면 다시 그리지 않는다: 같은 분 안의 시계와 같은 내용의 다시 읽기는 frame을 만들지 않고, 분이 바뀌면 그린다', async () => {
+  const { st, source } = mutable(fixture('typical', NOW));
+  source.view = async () => { st.reads++; return { ...structuredClone(st.view), generated_at: `읽을 때마다 다름 ${st.reads}` }; };
+  const app = await mount(source, { tickMs: 5, rereadMs: 10 });
+  await tick();
+  const n = app.frames.length, reads = st.reads;
+  app.advance(59_000);
+  await delay(80);
+  assert.ok(st.reads >= reads + 2, '다시 읽기는 돌았다');
+  assert.equal(app.frames.length, n, '같은 분, 같은 내용');
+  assert.match(selected(app.frame()), /^▶ +12m/);
+  app.advance(1_000);
+  await delay(80);
+  assert.equal(app.frames.length, n + 1, '분이 바뀌면 한 번');
+  assert.match(selected(app.frame()), /^▶ +13m/);
+  // rev가 그대로여도 내용이 달라졌으면(시간이 지나 오래 내려놓음이 되는 것 등) 그린다
+  st.view = { ...st.view, left_open: st.view.left_open.slice(1) };
+  await delay(80);
+  assert.match(selected(app.frame()), /물 주기 알림 설정/);
+  app.unmount();
+});
+
+test('닿지 못하는 동안에도 주기마다 다시 그리지 않는다', async () => {
+  const { st, source } = mutable(fixture('typical', NOW));
+  const app = await mount(source, { revMs: 5 });
+  st.fail = true;
+  await delay(50);
+  const n = app.frames.length;
+  await delay(50);
+  assert.equal(app.frames.length, n);
+  app.unmount();
+});
+
+test('↻ 갱신됨은 2초 뒤에 꺼진다(분이 바뀌지 않아도)', async () => {
+  const { st, source } = mutable(fixture('typical', NOW));
+  const t0 = performance.now();
+  const app = await mount(source, { revMs: 10, tickMs: 10, clock: () => new Date(NOW.getTime() + performance.now() - t0) });
+  st.rev = 2;
+  await delay(100);
+  assert.match(lines(app.frame())[0]!, /↻ 갱신됨/);
+  await delay(2200);
+  assert.match(lines(app.frame())[0]!, /● LIVE/);
+  app.unmount();
+});
+
 test('읽지 못하면 마지막 내용을 두고 ✕ 닿지 못함, 다시 닿으면 LIVE', async () => {
   const { st, source } = mutable(fixture('typical', NOW));
   const app = await mount(source, { revMs: 10 });
