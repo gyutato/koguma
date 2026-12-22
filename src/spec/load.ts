@@ -28,6 +28,10 @@ function dict(at: string, key: string, v: unknown): Record<string, string> {
   return Object.fromEntries(entries(v).map(([k, x]) => [k, str(at, `${key}.${k}`, x)]));
 }
 
+function free(at: string, bound: string[]): string[] {
+  return bound.includes(RESERVED) ? bad(at, `:${RESERVED}는 실행기가 묶는 이름입니다`) : bound;
+}
+
 function step(at: string, s: unknown, names: string[]): Step {
   const words = WORDS.filter((w) => getOpt(s, w) !== undefined);
   const word = words[0];
@@ -45,6 +49,7 @@ function step(at: string, s: unknown, names: string[]): Step {
     }
   }
   if (out.move !== undefined && (!/^\w+\.\w+$/.test(out.move) || out.to === undefined)) bad(at, 'move는 table.column과 to가 필요합니다');
+  free(at, Object.keys(out.let ?? {}));
   if (out.call !== undefined && !names.includes(out.call)) bad(at, `없는 procedure: ${out.call}`);
   return out;
 }
@@ -122,14 +127,29 @@ function sampleDecl(v: unknown): Sample {
 }
 
 function simDecl(v: unknown): SimDecl {
-  const f = fields('sim', v, ['session', 'fresh', 'tables', 'values']);
-  return { session: str('sim', 'session', f('session')), fresh: str('sim', 'fresh', f('fresh')), tables: list('sim', 'tables', f('tables')), values: dict('sim', 'values', f('values')) };
+  const f = fields('sim', v, ['session', 'fresh', 'tables', 'values', 'result']);
+  return { session: str('sim', 'session', f('session')), fresh: str('sim', 'fresh', f('fresh')), tables: list('sim', 'tables', f('tables')), values: dict('sim', 'values', f('values')), result: list('sim', 'result', f('result')) };
 }
 
 /** scenario 파일의 글. 걸음의 모양은 명세의 sample과 같다. */
 export function parseScenario(source: string): Scenario {
   const f = fields('scenario', parse(source), ['title', 'steps']);
   return { title: str('scenario', 'title', f('title') ?? ''), steps: moves('scenario', f('steps')) };
+}
+
+/** 실행기가 묶는 이름. 명세가 다시 묶지 못한다 */
+const RESERVED = 'now';
+
+/** call이 자기에게 돌아오면 반복이 된다. */
+function noCycle(procedures: Record<string, Procedure>): void {
+  const done = new Set<string>();
+  const visit = (name: string, path: string[]): void => {
+    if (path.includes(name)) bad(name, `자기를 다시 부릅니다: ${[...path.slice(path.indexOf(name)), name].join(' -> ')}`);
+    if (done.has(name)) return;
+    for (const s of procedures[name]?.steps ?? []) if (s.call !== undefined) visit(s.call, [...path, name]);
+    done.add(name);
+  };
+  for (const name of Object.keys(procedures)) visit(name, []);
 }
 
 export function validate(raw: unknown): Spec {
@@ -140,10 +160,11 @@ export function validate(raw: unknown): Spec {
     const steps = getOpt(def, 'steps');
     if (!isArray(steps)) return bad(name, 'steps가 없습니다');
     procedures[name] = {
-      params: list(name, 'params', getOpt(def, 'params') ?? []),
+      params: free(name, list(name, 'params', getOpt(def, 'params') ?? [])),
       steps: steps.map((s, i) => step(`${name} step ${i + 1}`, s, names)),
     };
   }
+  noCycle(procedures);
   fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'flows', 'config', 'sample', 'sim']);
   const out: Spec = {
     views: dict('views', 'views', getOpt(raw, 'views') ?? {}), procedures,

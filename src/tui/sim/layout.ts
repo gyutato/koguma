@@ -1,6 +1,6 @@
 // simulator 화면 한 장의 모양. 순수 함수다. 띠, 칸, 세로선은 보드 화면(../layout.ts)의 것을 그대로 쓴다.
 // 폭이 좁으면 focus된 pane 하나, 중간이면 event와 오른쪽 둘, 넓으면 여섯을 모두 보인다.
-import { CHANGE_KO, callText, cellText, moveText, silent, SILENT, type Change } from '../../spec/world.ts';
+import { CHANGE_KO, callText, cellText, chosenText, moveText, passedText, stoppedText, silent, SILENT, type Change } from '../../spec/world.ts';
 import { blank, cell, ensureVisible, joinCols, MIN_COLS, MIN_ROWS, maxTop, sp, win, windowLines, type Line, type Screen, type Span } from '../layout.ts';
 import { padStartCells, tidy, width } from '../text.ts';
 import type { Bg, Role } from '../theme.ts';
@@ -91,12 +91,15 @@ function reportBody(s: Snapshot, w: number): Body {
   if (!r) return { lines: flow([sp('아직 아무 일도 없었다. 왼쪽에서 출발점을 골라 enter', 'faint')], w) };
   const out = flow([sp(`${s.moves.length}. `, 'faint'), sp(moveText(s.spec, r.move), 'strong')], w, 2);
   const part = (name: string, lines: Line[]) => { if (lines.length) out.push(blank(w), ...flow([sp(name, 'faint')], w), ...lines); };
+  const who = chosenText(s.spec, r);
+  if (who) out.push(...flow([sp(who, 'faint')], w, 2));
   for (const n of r.notes) out.push(...flow([sp(n, 'warn')], w, 2));
-  part('오류', r.results.flatMap((x) => (x.error === undefined ? [] : flow([sp(x.error, 'bad')], w, 2))));
+  part('오류', r.results.flatMap((x) => (x.error === undefined ? [] : [...flow([sp(x.error, 'bad')], w, 2), ...flow([sp(stoppedText(s.spec, r) ?? '', 'faint')], w, 2)])));
   part('이 오류의 까닭으로 보이는 맹점', relatedGaps(s.spec, r, s.gaps).flatMap((g) => flow([sp(g, 'warn')], w, 2)));
   if (silent(s.spec, r)) out.push(blank(w), ...flow([sp(SILENT, 'warn')], w), ...stuckOn(s.tables, r.move.with?.[s.spec.sim?.session ?? ''] ?? '', s.gaps).flatMap((g) => flow([sp(`맹점 ${g}`, 'warn')], w, 2)));
-  part('돈 op와 procedure', r.calls.flatMap((c) => flow([sp(callText(c), 'text')], w, 2)));
+  part('돈 op와 procedure', r.calls.flatMap((c) => flow([sp(callText(s.spec, c), 'text')], w, 2)));
   part('바뀐 행', r.changes.flatMap((c) => flow(changeSpans(c), w, 2)));
+  part('이 걸음 안에서 지나간 값', r.passed.flatMap((p) => flow([sp(passedText(p), 'text')], w, 2)));
   for (const t of r.told) part(`hook ${t.hook}이(가) agent에게 넘긴 글`, t.text.split('\n').flatMap((l) => flow([sp(l, 'text')], w, 2)));
   part('명령의 결과', r.results.flatMap((x) => (x.error === undefined ? flow([sp(JSON.stringify(x.result), 'text')], w, 2) : [])));
   return { lines: out };

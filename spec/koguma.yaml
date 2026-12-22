@@ -1,20 +1,22 @@
 # koguma 명세. board.db를 바꾸는 규칙은 이 파일에만 있다. koguma와 simulator가 같은 실행기(src/spec/engine.ts)로 이 파일을 실행한다.
 #
 # 틀 (실행기가 아는 것의 전부)
-#   procedure는 params와 steps를 가진다. steps는 위에서 아래로 한 번씩 돈다. 반복도 분기도 없다.
+#   procedure는 params와 steps를 가진다. steps는 위에서 아래로 한 번씩 돈다. 반복도 분기도 없다. call이 자기에게 돌아오면 loader가 거절한다.
 #   값은 전부 scalar이고 이름으로 묶인다. SQL 안에서 :이름 으로 읽는다. 묶이지 않은 이름은 NULL이다 (검사는 위반으로 본다).
-#   부르는 쪽이 넘긴 정수는 INTEGER, 그 밖의 수는 REAL, 글은 TEXT, 참과 거짓은 1과 0으로 묶인다.
-#   실행기가 미리 묶어 두는 이름은 params와 :now(현재 시각, UTC ISO 8601) 뿐이다.
+#   부르는 쪽이 넘긴 정수는 INTEGER, 그 밖의 수는 REAL, 글은 TEXT, 참과 거짓은 1과 0으로 묶인다. SQL에서 나온 값은 그 type 그대로 다시 묶인다.
+#   실행기가 미리 묶어 두는 이름은 params와 :now(현재 시각, UTC ISO 8601) 뿐이다. now라는 이름의 param이나 let은 loader가 거절한다. 그 밖의 이름은 다시 묶으면 뒤의 값이 된다.
 #   step의 낱말:
-#     when: <SQL 식>            이 step을 할지. 거짓(0, NULL)이면 건너뛴다. 아래 낱말 어느 것에나 붙는다
+#     when: <SQL 식>            이 step을 할지. 0이나 NULL이면 건너뛰고 다른 수면 한다. 글이나 BLOB이면 실행기가 멈춘다(참 거짓이 분명하지 않다). 아래 낱말 어느 것에나 붙는다
 #     let: {이름: <SQL 식>}     SELECT (<식>) 의 값을 이름에 묶는다. 한 let 안의 식들은 서로의 새 값을 보지 못한다
-#     sql: <SQL 문>             그대로 실행한다. enum column(CHECK .. IN)을 UPDATE하는 문은 여기에 쓰지 못한다.
+#     sql: <SQL 문>             문 하나를 그대로 실행한다. 둘 이상이면 실행기가 거절한다. enum column(CHECK .. IN)을 UPDATE하는 문은 여기에 쓰지 못한다(검사가 본다. 실행기는 막지 않는다).
+#                               DELETE는 여기에 쓴다. 그 table의 enum column마다 전이 표에 '(지움)'으로 나온다
 #                               값을 다른 곳에서 베껴 오는 경우만 enum: [table.column]으로 밝히고 쓴다 (전이 표에 '계산'으로 나온다)
 #     move: <table>.<column>    enum column을 바꾼다. from(생략하면 모든 값), to(값 하나. null이면 SQL NULL), where(SQL 식), set({column: SQL 식})
 #                               UPDATE <table> SET <column> = '<to>', <set..> WHERE <column> IN (<from..>) AND (<where>) 로 실행된다
 #                               set으로 다른 enum column을 바꾸지 못한다. 그 column의 move를 따로 적는다
 #     call: <procedure>         args({param: SQL 식})로 부르고, 돌려준 값을 as 뒤에 _를 붙인 이름으로 묶는다 (as: r 이면 :r_verdict)
-#     fail: <code>              그 code의 오류로 멈춘다. message(SQL 식)가 있으면 그 값이 오류 문장이다. transaction은 부른 쪽이 되돌린다
+#                               그 procedure의 return 어디엔가 있는 이름이 모두 묶이고, 이번에 돌려주지 않은 것은 NULL이다
+#     fail: <code>              그 code(src/narrow.ts의 ERROR_CODES 가운데 하나)의 오류로 멈춘다. message(SQL 식)가 있으면 그 값이 오류 문장이다. transaction은 부른 쪽이 되돌린다
 #     return: {이름: <SQL 식>}  값을 돌려주고 멈춘다
 #   views는 TEMP VIEW로 만들어진다. 현재 시각은 한 행짜리 TEMP TABLE env(now, host)에서 읽는다.
 #   그 밖의 의미는 전부 SQLite의 것이다.
@@ -35,6 +37,8 @@
 #     answer: 이 출발점이 도는 동안 바깥(claude -p)이 돌려주는 글, by: process의 진입이 없는 출발점을 일으키는 명령 줄
 #     simulator는 이것으로 실제 hook을 부른다. entry가 hook이 아니고 by도 없으면 flow의 op를 위에서부터 부른다
 #   flows: 출발점에서 일어나는 일. 위에서 아래로 일어난다. 단계의 낱말은 하나이고, if는 사람이 읽는 조건이다(검사는 참일 수도 거짓일 수도 있다고 본다)
+#     hook이 있는 출발점의 op 줄은 검사가 실제 hook을 돌려 견준다: 적힌 것과 부른 것, 순서, if가 없는 줄은 언제나 부르는지, 있는 줄은 부르지 않는 때도 있는지.
+#     hook이 없는 출발점은 견줄 수 없으므로 읽기만 하는 op만 적는다. 강제되지 않는 것의 목록은 koguma spec check의 끝에 나온다
 #     port: <이름>        SQL이 아닌 것을 부른다
 #     op: <명령 줄>       op를 부른다. '*'는 모든 op를 어떤 인자로든 부를 수 있다는 뜻이다
 #     run: <procedure>    op를 거치지 않고 procedure를 부른다
@@ -46,8 +50,8 @@
 #                         holds는 지금 그 조건이 참인 것들의 목록(SQL)이다. store: local이면 이 머신의 local.db에서 읽고, given은 먼저 board.db에서 읽어 이름에 묶는 값이다.
 #                         보여 주기 위한 것이고 판정에는 쓰이지 않는다
 #   config: 설정 table과 그 key, value column
-#   sim: simulator의 화면. session과 fresh는 지금 세션과 새 세션이 들어가는 칸의 이름, tables는 보여 줄 순서, values는 칸에 넣을 수 있는 값(SQL)
-#   걸음(sample의 steps와 scenario 파일의 steps가 같은 모양이다): {after: 지난 분, op: 명령 줄, by: 일으킨 출발점} 또는 {after, on: 출발점, with: {칸: 값}}. after만 있으면 시계만 민다
+#   sim: simulator의 화면. session과 fresh는 지금 세션과 새 세션이 들어가는 칸의 이름, result는 hook이 부른 op의 결과에서 보일 것, tables는 보여 줄 순서, values는 칸에 넣을 수 있는 값(SQL)
+#   걸음(sample의 steps와 scenario 파일의 steps가 같은 모양이다): {after: 지난 분, op: 명령 줄, by: 그 명령을 선택지로 가진 출발점} 또는 {after, on: 출발점, with: {칸: 값}}. after만 있으면 시계만 민다
 #   sample: 검사가 메모리 DB에서 돌려 보는 표본. bindings는 <..>에 넣을 값(목록이면 하나씩 다 넣어 본다), steps는 op만 쓴다.
 #     검사는 steps를 두 번 돌린다: 전부 한 번, 직접 입력이 아닌 출발점의 flow에 있는 명령 줄만 한 번. 뒤의 것에서 일어난 일만 닿는 것으로 센다
 
@@ -1604,6 +1608,7 @@ procedures:
 sim:
   session: S
   fresh: 새 S
+  result: [verdict]
   tables: [focus, task, session, switch, proposal, epic, project, dump_item, task_session, hook_session, session_local]
   values:
     S: SELECT id AS value, kind || ', ' || place AS label FROM session ORDER BY id
@@ -1902,6 +1907,7 @@ flows:
     - op: task autonext --task <task> --session-id <S> --next-step <글> --next-why <글>
       if: 요약에서 다음 행동을 읽었다
     - op: local hook --session-id <S> --summarized-for <시각>
+      if: 요약해 본 task다(요약에 실패했거나 읽을 것이 없었어도)
 
   # 시간이 지나는 것만으로는 아무것도 돌지 않는다. 다음에 무엇이 돌 때 참이 되어 있는 조건들이다
   time_passes:
@@ -2007,6 +2013,8 @@ sample:
     - {after: 20, op: hook prompt --session-id B --host mac}
     - op: session bind --session B --task t2
     - op: switch reason 급한 --session B
+    # 하다 만 task와, 뒤에는 오래 내려놓은 task가 차례에 나온다. 그때의 선택지도 글로 대조된다
+    - op: sort queue
     - {after: 1, op: hook prompt --session-id A --host mac}
     - {after: 1, op: hook prompt --session-id B --host mac}
     - {after: 1, op: hook prompt --session-id A --host mac}
@@ -2034,6 +2042,7 @@ sample:
     - op: dump propose d1 떼어낸것
     - op: task edit t1 --next 다음 --why 이유
     - op: epic add --project koguma --title 나중에픽 --done-when 끝 --purpose 목적 --status backlog
+    - op: epic add --project koguma --title 그다음에픽 --done-when 끝 --status backlog   # 같은 칸에 둘이 있어야 순서가 보인다
     - op: project add 빈프로젝트
     # 여드레 뒤
     - {after: 1, op: hook stop --session-id A}

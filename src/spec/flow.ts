@@ -16,7 +16,7 @@ const CLI = 'koguma';
 const ANY = '*';
 
 /** 출발점에서 op 하나나 procedure 하나에 이르는 길. seen은 그 명령 줄을 표본에서 돌려 본 것이다 */
-export interface Path { trigger: string; how: string; op: string | null; command: Command | null; roots: Set<string>; fired: Set<string>; landed: Set<string> }
+export interface Path { trigger: string; how: string; op: string | null; command: Command | null; roots: Set<string>; fired: Set<string>; landed: Set<string>; by: Set<string> }
 
 const union = <T>(sets: Iterable<Set<T>>): Set<T> => new Set([...sets].flatMap((s) => [...s]));
 const direct = (spec: Spec, trigger: string) => !!spec.triggers?.[trigger]?.direct;
@@ -46,6 +46,8 @@ export function declared(spec: Spec, registry: Registry): string[] {
     for (const p of d.runs) if (!procedures[p]) out.push(`op ${op}의 runs에 없는 procedure: ${p}`);
     if (d.outside && d.runs.length) out.push(`op ${op}: outside인 op는 표본에서 부르지 않아 runs를 확인할 수 없다`);
     if (!d.forms.length) out.push(`op ${op}에 부르는 꼴(forms)이 없다`);
+    // write인 op만 쓰기 transaction으로 돌고 rev를 올린다
+    if (!d.outside && registry[op] && !!registry[op].write !== d.runs.length > 0) out.push(`op ${op}: ${d.runs.length ? 'procedure를 부르는데 write가 아니다' : 'write인데 부르는 procedure가 없다'}`);
     for (const f of formsOf(spec, op)) holesIn(`op ${op}`, f);
   }
   for (const [name, p] of Object.entries(ports)) {
@@ -82,6 +84,12 @@ export function exercised(spec: Spec, lab: Lab): { violations: string[]; seen: M
     seen.set(op, all);
     for (const s of all) if (crashed(s)) violations.add(`op ${op}: ${s.error instanceof Error ? s.error.message : String(s.error)}`);
     const called = union(all.map((s) => s.top));
+    // op의 코드가 찾아보는 옵션과 forms에 적힌 옵션이 같은가. 인자를 통째로 넘기는 것(symbol, _)은 뺀다
+    const asked = union(all.map((s) => s.asked)), written = new Set(formsOf(spec, op).flatMap((f) => f.options.map((o) => o.name)));
+    if (all.length && !d.outside) {
+      for (const k of asked) if (k !== '_' && !written.has(k)) violations.add(`op ${op}: 코드가 찾아보는 옵션이 forms에 없다: --${k.replaceAll('_', '-')}`);
+      for (const k of written) if (!asked.has(k)) violations.add(`op ${op}: forms의 옵션을 코드가 찾아보지 않는다: --${k.replaceAll('_', '-')}`);
+    }
     if (![...violations].some((v) => v.startsWith(`op ${op}:`))) for (const p of d.runs) if (!called.has(p)) violations.add(`op ${op}: runs의 ${p}를 어느 꼴로도 부르지 않는다`);
   }
   for (const { command, seen: s } of lab.steps) if (s.error !== undefined) violations.add(`sample의 "${show(command)}"가 실패했다: ${s.error instanceof Error ? s.error.message : String(s.error)}`);
@@ -101,7 +109,7 @@ export function flowing(spec: Spec): (c: Command) => boolean {
 export function pathsOf(spec: Spec, lab: Lab, seen: Map<string, Seen[]>): Path[] {
   const names = Object.keys(spec.ops ?? {}), out: Path[] = [];
   const path = (trigger: string, how: string, op: string | null, command: Command | null, all: Seen[], roots = union(all.map((s) => s.top))): Path =>
-    ({ trigger, how, op, command, roots, fired: union(all.map((s) => s.fired)), landed: union(all.map((s) => s.landed)) });
+    ({ trigger, how, op, command, roots, fired: union(all.map((s) => s.fired)), landed: union(all.map((s) => s.landed)), by: union(all.map((s) => s.by)) });
   for (const [trigger, steps] of Object.entries(spec.flows ?? {})) {
     for (const s of steps) {
       const cond = s.if === undefined ? '' : ` (${s.if})`;
@@ -143,7 +151,12 @@ export const indirect = (spec: Spec, paths: Path[]): Path[] => paths.filter((p) 
 /** 직접 입력으로만 줄 수 있는 옵션. 직접 입력이 아닌 길이 있는 op만 본다. */
 export function idleOptions(spec: Spec, paths: Path[]): string[] {
   const used = new Map<string, Set<string>>();
-  for (const p of indirect(spec, paths)) if (p.command) for (const o of p.command.options) used.set(p.command.op, (used.get(p.command.op) ?? new Set()).add(o.name));
+  for (const { command: c } of indirect(spec, paths)) {
+    if (!c) continue;
+    const names = used.get(c.op) ?? new Set();   // 옵션 없이 부르는 op도 닿는 op다
+    for (const o of c.options) names.add(o.name);
+    used.set(c.op, names);
+  }
   return [...used].flatMap(([op, names]) => {
     const idle = [...new Set(formsOf(spec, op).flatMap((f) => f.options.map((o) => o.name)))].filter((n) => !names.has(n));
     return idle.length ? [`${op}: ${idle.map((n) => `--${n.replaceAll('_', '-')}`).join(', ')}`] : [];
@@ -195,7 +208,15 @@ async function told(spec: Spec, source: string, results: (op: string) => unknown
     return tell ? results(port.text.of).flatMap((r) => tell(r).flatMap((t) => commandsIn(t, CLI, names))) : `port ${source}의 adapter에 함수 ${port.text.export}가 없다`;
   }
   const file = join(BUILT, '..', source);
-  return existsSync(file) ? commandsIn(readFileSync(file, 'utf8'), CLI, names) : `source가 없다: ${source}`;
+  if (!existsSync(file)) return `source가 없다: ${source}`;
+  const body = readFileSync(file, 'utf8');
+  // CLI의 이름 바로 뒤의 낱말이 op도 다른 진입도 아니면 없는 명령을 적은 것이다
+  const others = new Set(Object.values(spec.triggers ?? {}).flatMap((t) => t.entry.map((e) => e.split(' ')[0] ?? '')));
+  for (const m of body.matchAll(new RegExp(`${CLI} ([a-z]+)(?: ([a-z]+))?`, 'g'))) {
+    const [all, a = '', b = ''] = m;
+    if (!names.includes(a) && !names.includes(`${a}.${b}`) && !others.has(a)) return `${source}에 없는 명령이 있다: ${all}`;
+  }
+  return commandsIn(body, CLI, names);
 }
 
 /** 글에 나오는 명령과 choice의 options를 견준다. 어긋나면 위반이다. */

@@ -34,7 +34,7 @@ export interface Move { after: number; op?: string; by?: string; on?: string; wi
 export interface Sample { bindings: Record<string, string[]>; steps: Move[] }
 export interface Scenario { title: string; steps: Move[] }
 /** simulator의 화면 설정 */
-export interface SimDecl { session: string; fresh: string; tables: string[]; values: Record<string, string> }
+export interface SimDecl { session: string; fresh: string; tables: string[]; values: Record<string, string>; result: string[] }
 export interface Spec {
   views?: Record<string, string>; procedures?: Record<string, Procedure>;
   ops?: Record<string, OpDecl>; ports?: Record<string, PortDecl>; triggers?: Record<string, TriggerDecl>; flows?: Record<string, FlowStep[]>;
@@ -65,6 +65,12 @@ function norm(v: unknown): SQLOutputValue {
   throw new TypeError(`명세에 넘길 수 없는 값입니다: ${typeof v}`);
 }
 
+/** 부르는 쪽(JavaScript)의 값을 SQLite의 값으로. 정수는 INTEGER, 그 밖의 수는 REAL이다. */
+function input(v: unknown): SQLOutputValue {
+  const x = norm(v);
+  return typeof x === 'number' && Number.isSafeInteger(x) ? BigInt(x) : x;
+}
+
 const mapValues = <A, B>(o: Record<string, A>, f: (v: A) => B): Record<string, B> => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 
 const ready = new WeakMap<DatabaseSync, Map<string, StatementSync>>();   // db -> Map(sql -> statement)
@@ -79,6 +85,16 @@ function statements(db: DatabaseSync, spec: Spec): Map<string, StatementSync> {
   ready.set(db, cache);
   return cache;
 }
+
+/** 문 하나를 준비한다. SQLite는 첫 문만 준비하고 나머지를 말없이 버리므로, 둘째 문이 있으면 거절한다. 검사(check.ts)도 이것으로 준비한다. */
+export function prepareOne(db: DatabaseSync, sql: string): StatementSync {
+  const s = db.prepare(sql), left = sql.slice(sql.indexOf(s.sourceSQL) + s.sourceSQL.length);
+  if (left.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/[\s;]+/g, '')) throw new SpecError(`한 step에는 SQL 문을 하나만 적습니다: ${left.trim()}`);
+  return s;
+}
+
+/** 이 procedure가 돌려줄 수 있는 이름 전부. call의 as가 묶는 이름이고, 묶이지 않은 이름을 찾을 때(check.ts)도 같은 것을 쓴다. */
+export const returnNames = (def: Procedure | undefined): string[] => [...new Set((def?.steps ?? []).flatMap((s) => Object.keys(s.return ?? {})))];
 
 /** move step이 실행할 UPDATE 문. 검사(check.ts)도 같은 것을 쓴다. */
 export function moveSql(step: Step & { move: string }): string {
@@ -112,35 +128,42 @@ export function run(db: DatabaseSync, spec: Spec, name: string, args: Record<str
   db.prepare('UPDATE env SET now = ?, host = ?').run(env.now ?? null, env.host ?? null);
   const stmt = (sql: string): StatementSync => {
     let s = cache.get(sql);
-    if (!s) { s = db.prepare(sql); s.setAllowUnknownNamedParameters(true); cache.set(sql, s); }
+    // 값을 INTEGER와 REAL을 가른 채로 읽는다. 다시 묶어도 SQLite에서 나온 type 그대로다
+    if (!s) { s = prepareOne(db, sql); s.setAllowUnknownNamedParameters(true); s.setReadBigInts(true); cache.set(sql, s); }
     return s;
   };
-  const proc = (n: string, given: Record<string, unknown>, top: boolean): Values | null => {
+  const proc = (n: string, given: Values, top: boolean): Values | null => {
     const def = spec.procedures?.[n];
     if (!def) throw new Error(`명세에 없는 procedure: ${n}`);
     const p: Values = { now: env.now ?? null };
-    for (const k of def.params ?? []) p[k] = norm(given[k]);
+    for (const k of def.params ?? []) p[k] = given[k] ?? null;
     // 이름 붙인 parameter는 쓰이는 것만 넘겨야 하므로 문마다 걸러 넘긴다
-    // 정수는 INTEGER로 넘긴다. number 그대로 넘기면 REAL이 되어 글에 이어 붙일 때 '3.0'이 된다
-    const sqlValue = (v: SQLOutputValue | undefined): SQLInputValue => (typeof v === 'number' && Number.isSafeInteger(v) ? BigInt(v) : v ?? null);
     const bind = (sql: string): Record<string, SQLInputValue> =>
-      Object.fromEntries(names(sql).map((k) => [k, sqlValue(p[k])]));
-    const val = (expr: string): SQLOutputValue => { const sql = exprSql(expr); return norm(stmt(sql).get(bind(sql))?.['v']); };
-    env.trace?.({ proc: n, step: 0, top }, val);
+      Object.fromEntries(names(sql).map((k) => [k, p[k] ?? null]));
+    const val = (expr: string): SQLOutputValue => { const sql = exprSql(expr); return stmt(sql).get(bind(sql))?.['v'] ?? null; };
+    const seen = (expr: string) => norm(val(expr));
+    env.trace?.({ proc: n, step: 0, top }, seen);
     for (const [i, s] of def.steps.entries()) {
-      if (s.when !== undefined && !val(s.when)) continue;
-      env.trace?.({ proc: n, step: i + 1, top }, val);
-      if (s.fail) throw new KogumaError(s.fail, s.message === undefined ? s.fail : String(val(s.message)));
+      if (s.when !== undefined) {
+        const w = val(s.when);
+        // 글의 참 거짓은 SQLite와 JavaScript가 다르다. 어느 쪽인지 고르지 않고 거절한다
+        if (w !== null && typeof w !== 'number' && typeof w !== 'bigint') throw new SpecError(`${n} step ${i + 1}: when의 값이 수도 NULL도 아닙니다: ${String(w)}`);
+        if (!w) continue;
+      }
+      env.trace?.({ proc: n, step: i + 1, top }, seen);
+      if (s.fail) throw new KogumaError(s.fail, s.message === undefined ? s.fail : String(norm(val(s.message))));
       if (s.let) Object.assign(p, mapValues(s.let, val));
       if (s.sql) stmt(s.sql).run(bind(s.sql));
       if (s.move) { const sql = moveSql({ ...s, move: s.move }); stmt(sql).run(bind(sql)); }
       if (s.call) {
         const r = proc(s.call, mapValues(s.args ?? {}, val), false);
-        if (s.as && r) for (const [k, v] of Object.entries(r)) p[`${s.as}_${k}`] = v;
+        // 돌려주지 않은 이름은 NULL이다. 같은 as로 앞서 부른 것의 값이 남지 않는다
+        if (s.as) for (const k of returnNames(spec.procedures?.[s.call])) p[`${s.as}_${k}`] = r?.[k] ?? null;
       }
       if (s.return) return mapValues(s.return, val);
     }
     return null;
   };
-  return proc(name, args, true);
+  const out = proc(name, mapValues(args, input), true);
+  return out && mapValues(out, norm);
 }

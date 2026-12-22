@@ -6,10 +6,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Args } from '../types.ts';
 import { argsOf, parseForm } from './command.ts';
-import { exprSql, moveSql, names } from './engine.ts';
+import { exprSql, moveSql, names, prepareOne, returnNames } from './engine.ts';
 import type { Spec, Step } from './engine.ts';
 import { closure, compared, declared, exercised, flowing, idleOptions, indirect, pathsOf, silenced } from './flow.ts';
 import type { Path } from './flow.ts';
+import { conformed } from './conform.ts';
+import type { Conformity } from './conform.ts';
 import { openLab, outcome } from './sample.ts';
 import type { Lab, Registry } from './sample.ts';
 
@@ -19,8 +21,9 @@ const SCHEMA = join(dirname(fileURLToPath(import.meta.url)), '..', 'schema.sql')
 interface Access { reads: Set<string>; writes: Set<string>; inserts: Set<string>; deletes: Set<string> }
 /** fills는 INSERT가 값을 적어 넣는 column이다(적지 않아 기본값이 들어가는 것은 뺀다). init은 INSERT가 정하는 enum 값이고, 식이 상수가 아니면 null이다 */
 export interface StepAccess extends Access { proc: string; index: number; step: Step; fills: Set<string>; init: Record<string, string | null> }
-/** enum column의 전이 하나. from이 null이면 "모든 값에서", 빈 목록이면 새 행이다. to가 null이면 식으로 정해진다 */
+/** enum column의 전이 하나. from이 null이면 "모든 값에서", 빈 목록이면 새 행이다. to가 null이면 식으로 정해지고, GONE이면 행이 지워진다 */
 export interface Transition { from: string[] | null; to: string | null; by: string; step: number; when: string | null; set: string[]; expr: string | null }
+export const GONE = '(지움)';
 export interface Usage { writers: Set<string>; readers: Set<string> }
 
 const access = (): Access => ({ reads: new Set(), writes: new Set(), inserts: new Set(), deletes: new Set() });
@@ -51,7 +54,7 @@ export function analyze(spec: Spec, schemaSql: string = readFileSync(SCHEMA, 'ut
       else if (action === C.SQLITE_DELETE && a) r.deletes.add(a);
       return C.SQLITE_OK;
     });
-    try { db.prepare(sql); } finally { db.setAuthorizer(null); }
+    try { prepareOne(db, sql); } finally { db.setAuthorizer(null); }
     return r;
   };
   for (const [name, sql] of Object.entries(spec.views ?? {})) {
@@ -138,7 +141,7 @@ function unbound(spec: Spec): string[] {
       if (s.call === undefined) return;
       const callee = defs[s.call];
       for (const k of Object.keys(s.args ?? {})) if (!callee?.params?.includes(k)) out.push(`${at}: ${s.call}에 없는 param ${k}`);
-      if (s.as !== undefined) for (const r of callee?.steps ?? []) for (const k of Object.keys(r.return ?? {})) known.add(`${s.as}_${k}`);
+      if (s.as !== undefined) for (const k of returnNames(callee)) known.add(`${s.as}_${k}`);
     });
   }
   return out;
@@ -167,7 +170,7 @@ export function violations(spec: Spec, steps: StepAccess[] = analyze(spec), en: 
   return out;
 }
 
-/** enum column의 전이 표. INSERT가 정하는 첫 값도 들어간다. */
+/** enum column의 전이 표. INSERT가 정하는 첫 값과 DELETE로 행이 없어지는 것도 들어간다. */
 export function transitions(spec: Spec, column: string, steps: StepAccess[] = analyze(spec)): Transition[] {
   return steps.flatMap((st): Transition[] => {
     const { step } = st, made = st.init[column], copied = (step.enum ?? []).includes(column);
@@ -178,6 +181,7 @@ export function transitions(spec: Spec, column: string, steps: StepAccess[] = an
     return [
       ...(made === undefined ? [] : [{ ...base, from: [], to: made, expr: made === null ? step.init?.[column] ?? null : null }]),
       ...(step.move === column ? [{ ...base, from: step.from ?? null, to: step.to ?? 'NULL', expr: null }] : []),
+      ...(st.deletes.has(column.split('.')[0] ?? '') ? [{ ...base, from: null, to: GONE, expr: null }] : []),
       // INSERT와 함께 적힌 enum은 upsert의 UPDATE다. 값은 INSERT에 넣으려던 것과 같다
       ...(copied ? [{ ...base, from: null, to: made ?? null, expr: step.init?.[column] ?? '다른 행의 값' }] : []),
     ];
@@ -197,7 +201,7 @@ export function usage(spec: Spec, steps: StepAccess[] = analyze(spec)): Record<s
 
 // ---- 맹점: 모양은 맞는데 닿지 않는 것 ----
 export interface Gap { title: string; note?: string; items: string[] }
-export interface Report { violations: string[]; gaps: Gap[] }
+export interface Report { violations: string[]; gaps: Gap[]; actual: Conformity | null }
 
 /** 명세 전체를 한 번 살핀 것. */
 interface Survey { spec: Spec; steps: StepAccess[]; en: Record<string, string[]>; lab: Lab; paths: Path[]; violations: string[]; schemaSql: string }
@@ -206,28 +210,38 @@ async function survey(spec: Spec, registry: Registry): Promise<Survey> {
   const schemaSql = readFileSync(SCHEMA, 'utf8'), en = enums(schemaSql), steps = analyze(spec, schemaSql);
   const lab = openLab(spec, registry, schemaSql, Object.keys(en));
   const { violations: ran, seen } = exercised(spec, lab);
-  const flow = openLab(spec, registry, schemaSql, Object.keys(en), { only: flowing(spec) });
+  const flow = openLab(spec, registry, schemaSql, Object.keys(en), { only: flowing(spec), nullable: columnsOf(schemaSql).filter((c) => !c.notnull && !c.pk).map((c) => `${c.table}.${c.name}`) });
   const paths = pathsOf(spec, flow, seen);
   flow.close();
   const found = [...violations(spec, steps, en), ...declared(spec, registry), ...ran, ...await compared(spec, lab, seen), ...lab.wrong];
   return { spec, steps, en, lab, paths, violations: found, schemaSql };
 }
 
+/** board에서 c를 뺀 모든 값. */
+function remains(db: DatabaseSync, c: Column): string {
+  const tables = db.prepare("SELECT name FROM main.sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite%'").all().map((r) => String(r['name']));
+  return tables.map((t) => JSON.stringify(db.prepare(`SELECT * FROM main.${t}`).all().map((r) => (t === c.table ? { ...r, [c.name]: null } : r)))).join('\n');
+}
+
 /**
  * 어느 op의 결과가 이 column의 값에 따라 달라지는가. 표본의 값을 비우거나 바꾼 뒤 모든 op를 다시 불러 견준다.
+ * 순서로만 읽는 것도 있으므로 행마다 다른 값으로 뒤집어도 본다. state면 op가 DB에 남긴 것 가운데 이 column이 아닌 것도 견준다.
  * SELECT *로 읽기만 하고 쓰지 않는 것은 읽은 것으로 세지 않는다.
  */
-function influences(s: Survey, columns: Column[]): Map<string, Set<string>> {
+function influences(s: Survey, columns: Column[], state = false): Map<string, Set<string>> {
   const calls = Object.entries(s.spec.ops ?? {}).filter(([, d]) => !d.outside)
     .flatMap(([op, d]) => d.forms.flatMap((f) => argsOf(parseForm(op, f), s.spec.sample?.bindings ?? {}, false)).map((args): [string, Args] => [op, args]));
-  const run = () => calls.map(([op, args]) => outcome(s.lab.probe(op, args)));
+  // DB에 남는 것은 그 column을 읽는 procedure를 부르는 op에서만 달라질 수 있다
+  const readers = usage(s.spec, s.steps), touches = (op: string, c: Column) => [...closure(s.spec, s.spec.ops?.[op]?.runs ?? [])].some((p) => readers[`${c.table}.${c.name}`]?.readers.has(p));
+  const run = (c: Column) => () => calls.map(([op, args]) => { let left = ''; const seen = s.lab.probe(op, args, () => { if (state && touches(op, c)) left = remains(s.lab.db, c); }); return outcome(seen) + left; });
   s.lab.db.exec('PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;');
-  const before = run(), out = new Map<string, Set<string>>();
+  const out = new Map<string, Set<string>>(), plain = state ? null : columns[0] && run(columns[0])();
   for (const c of columns) {
-    const hit = new Set<string>();
+    const hit = new Set<string>(), before = plain ?? run(c)();
     const other = /INT|REAL/.test(c.type) ? `COALESCE(${c.name}, 0) + 1` : `COALESCE(${c.name}, '') || '1'`;
-    for (const v of [...(c.notnull ? [] : ['NULL']), other]) {
-      s.lab.within(`UPDATE ${c.table} SET ${c.name} = ${v}`, run).forEach((r, i) => { if (r !== before[i]) hit.add(calls[i]?.[0] ?? ''); });
+    const turned = /INT|REAL/.test(c.type) ? '-rowid' : `printf('%09d', 999999 - rowid) || COALESCE(${c.name}, '')`;
+    for (const v of [...(c.notnull ? [] : ['NULL']), other, turned]) {
+      s.lab.within(`UPDATE ${c.table} SET ${c.name} = ${v}`, run(c)).forEach((r, i) => { if (r !== before[i]) hit.add(calls[i]?.[0] ?? ''); });
     }
     out.set(`${c.table}.${c.name}`, hit);
   }
@@ -256,7 +270,9 @@ export async function inspect(spec: Spec, registry: Registry): Promise<Report> {
   const s = await survey(spec, registry);
   try {
     // 모양이 틀렸으면 거기서 계산한 도달은 믿을 수 없다
-    return s.violations.length ? { violations: s.violations, gaps: [] } : { violations: [], gaps: gapsOf(s, registry, await silenced(spec, s.lab, s.en)) };
+    if (s.violations.length) return { violations: s.violations, gaps: [], actual: null };
+    const actual = await conformed(spec, registry);
+    return actual.violations.length ? { violations: actual.violations, gaps: [], actual } : { violations: [], gaps: gapsOf(s, registry, await silenced(spec, s.lab, s.en)), actual };
   } finally { s.lab.close(); }
 }
 
@@ -269,15 +285,23 @@ function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
 
   const unread = columns.filter((c) => !c.auto && !use[name(c)]?.readers.size), felt = influences(s, unread);
   const fired = new Set(live.flatMap((p) => [...p.fired])), firedAtAll = new Set([...paths.flatMap((p) => [...p.fired]), ...s.lab.steps.flatMap((x) => [...x.seen.fired])]);
-  const landed = new Set(live.flatMap((p) => [...p.landed]));
+  const landed = new Set(live.flatMap((p) => [...p.landed])), landedBy = new Set([...paths.flatMap((p) => [...p.by]), ...s.lab.steps.flatMap((x) => [...x.seen.by])]);
+  // 읽는 step이 모두 그 column을 다시 쓰는 step이면 자기를 옮기거나 남기려고 읽은 것이다
+  const selfish = columns.filter((c) => {
+    const readers = steps.filter((st) => st.reads.has(name(c)));
+    return !c.auto && !c.pk && readers.length > 0 && readers.every((st) => st.writes.has(name(c)) || st.fills.has(name(c)));
+  });
+  const kept = influences(s, selfish, true);
   const table = Object.keys(en).flatMap((c) => transitions(spec, c, steps).map((t) => ({ c, t })));
   const line = ({ c, t }: { c: string; t: Transition }) => `${c}: ${arrow(t)}  ${t.by} #${t.step}`;
 
   const values = Object.entries(en).flatMap(([c, all]) => all.flatMap((v) => {
     const at = table.filter((x) => x.c === c), here = at.filter((x) => reached.has(x.t.by));
     if (here.some((x) => x.t.to === v) || landed.has(`${c}=${v}`)) return [];
-    const direct = at.filter((x) => x.t.to === v && !reached.has(x.t.by)).map((x) => x.t.by), computed = here.filter((x) => x.t.to === null).map((x) => x.t.by);
-    return [`${c} = ${v}${direct.length ? `  (쓰는 곳: ${[...new Set(direct)].join(', ')})` : ''}${computed.length ? `  (어림: ${[...new Set(computed)].join(', ')}가 식으로 정하지만 표본에서는 이 값이 나오지 않았다)` : ''}`];
+    // 상수로 적힌 곳과, 식으로 정하지만 직접 입력을 넣은 표본에서 실제로 이 값을 넣은 곳
+    const made = new Set([...at.filter((x) => x.t.to === v).map((x) => x.t.by), ...[...landedBy].flatMap((b) => (b.startsWith(`${c}=${v} `) ? [b.slice(`${c}=${v} `.length)] : []))]);
+    const computed = new Set(at.filter((x) => x.t.to === null).map((x) => x.t.by));
+    return [`${c} = ${v}  (${made.size ? `쓰는 곳: ${[...made].join(', ')}` : computed.size ? `어림: ${[...computed].join(', ')}가 식으로 정하지만 어느 표본에서도 이 값이 나오지 않았다` : '쓰는 곳이 없다'})`];
   }));
 
   return [
@@ -285,10 +309,13 @@ function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
     { title: '닿는 op의 옵션 가운데 계기가 직접 입력뿐인 것', items: idleOptions(spec, paths) },
     { title: '닿는 writer가 없는 column (쓰는 procedure가 모두 계기가 직접 입력뿐인 op 아래에 있다)',
       items: columns.filter((c) => writers(c).length && !writers(c).some((p) => reached.has(p))).map((c) => `${name(c)}  (쓰는 곳: ${writers(c).join(', ')})`) },
+    { title: '닿는 writer가 있지만 직접 입력 없이는 NULL만 들어가는 column', note: '어림: 직접 친 명령을 뺀 표본에서 NULL이 아닌 값이 들어간 적이 없다',
+      items: columns.filter((c) => !c.notnull && !c.pk && writers(c).some((p) => reached.has(p)) && !landed.has(name(c))).map((c) => `${name(c)}  (쓰는 곳: ${writers(c).join(', ')})`) },
     { title: '어느 procedure도 쓰지 않는 column', note: 'SQLite가 채우는 id는 뺐다. 기본값이나 schema의 첫 행으로만 정해지는 것이 여기 나온다',
       items: columns.filter((c) => !c.auto && !writers(c).length).map(name) },
     { title: '어느 곳도 읽지 않는 column', note: '명세 밖은 어림: 표본에서 값을 바꿔도 결과가 달라지는 op가 없었다. 파일로 옮기는 op(outside)와, op의 결과를 받은 화면이 그 값을 쓰는지는 보지 않는다',
-      items: unread.filter((c) => !felt.get(name(c))?.size).map(name) },
+      items: [...unread.filter((c) => !felt.get(name(c))?.size).map(name),
+        ...selfish.filter((c) => !kept.get(name(c))?.size).map((c) => `${name(c)}  (자기를 다시 쓸 때만 읽는다: ${[...new Set(steps.filter((st) => st.reads.has(name(c))).map((st) => st.proc))].join(', ')})`)] },
     { title: '닿지 않는 enum 값', items: values },
     { title: '닿지 않는 전이 (그 procedure에 닿는 계기가 없다)', items: table.filter((x) => !reached.has(x.t.by)).map(line) },
     { title: '닿는 procedure 안에 있지만 직접 입력 없이는 일어나지 않은 전이', note: '어림: 직접 친 명령을 뺀 표본에서는 돌지 않고, 넣은 표본에서는 돌았다',
@@ -301,13 +328,33 @@ function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
   ];
 }
 
+/** 명세에 적혀 있지만 틀려도 아무것도 실패하지 않는 것. 읽는 사람이 강제되는 것과 헷갈리지 않게 한다. */
+function unenforced(spec: Spec, a: Conformity): string[] {
+  const flow = Object.entries(spec.flows ?? {}).flatMap(([t, steps]) => steps.map((s) => ({ t, s }))), count = (f: (x: (typeof flow)[number]) => boolean) => flow.filter(f).length;
+  return [
+    '강제되지 않는 선언 (사람이 읽는 글이다. 틀려도 이 검사는 알지 못한다)',
+    `  견준 것: hook이 있는 출발점을 ${a.events}번 일으켜 flow의 op 줄 ${a.lines}개가 실제로 부른 op와 같음을 보았다. if가 붙은 줄 ${a.conditional}개는 부른 때와 부르지 않은 때가 모두 있었다`,
+    `  - flow의 if ${count(({ s }) => s.if !== undefined)}개의 글: 언제 참인지는 맞춰 보지 않는다`,
+    `  - flow의 port 줄 ${count(({ s }) => s.port !== undefined)}개: 실제로 그 자리에서 그 port를 쓰는지 보지 않는다`,
+    `  - 견줄 hook이 없는 출발점(${listed(a.unseen)})의 op 줄: 읽기만 하는 op인지만 본다`,
+    `  - port ${Object.keys(spec.ports ?? {}).length}개의 in과 out: adapter 파일이 있는지만 본다`,
+    `  - condition ${count(({ s }) => s.condition !== undefined)}개의 글, seen_by, holds: holds는 화면에 보여 주는 SQL이고 판정하는 코드와 따로 적혀 있다`,
+    '  - trigger의 actor, choice의 actor',
+    `  - hook이 읽지만 어느 trigger의 env에도 없는 환경 변수: ${listed(a.env)}`,
+    '  - forms: 옵션의 이름은 코드가 찾아보는 것과 맞춰 본다. 받는 값의 범위와 위치 인자의 수는 보지 않는다. outside인 op는 부르지 않으므로 아무것도 보지 않는다',
+    '  - 선택지를 알려 주는 글: CLI의 이름이나 backtick 뒤에 적힌 명령만 찾는다. 산문으로 쓴 명령과, 언제 부르라고 하는지는 보지 않는다. port와 op가 내는 글은 표본에 나온 상태의 것만 본다',
+    '  - 걸음의 by: 그 출발점의 선택지에 그 명령이 있는지만 본다. 그때 선택이 열려 있었는지는 spec run이 보여 준다',
+    '  - 코드가 op를 언제 부르고 op가 어느 procedure를 고르는지의 조건, 읽기만 하는 op의 규칙은 명세에 없다',
+  ];
+}
+
 // ---- CLI: koguma spec check | table <table.column> | who <table.column 또는 op> ----
-const USAGE = 'koguma spec check | table <table.column> | who <table.column 또는 op> | run <scenario 파일> [--json] | sim [scenario 파일]';
+const USAGE = 'koguma spec check | table <table.column> | who <table.column 또는 op> | run <scenario 파일> [--full] [--json] | sim [scenario 파일]';
 const listed = (items: Iterable<string>) => [...items].join(', ') || '없음';
 
 export async function cli(spec: Spec, registry: Registry, [cmd, arg = '']: string[]): Promise<{ text: string; ok: boolean }> {
   if (cmd === 'check') {
-    const steps = analyze(spec), en = enums(), { violations: v, gaps } = await inspect(spec, registry);
+    const steps = analyze(spec), en = enums(), { violations: v, gaps, actual } = await inspect(spec, registry);
     const count = (o: object | undefined) => Object.keys(o ?? {}).length;
     const lines = [
       `procedure ${count(spec.procedures)}개, step ${steps.length}개, view ${count(spec.views)}개, op ${count(spec.ops)}개, port ${count(spec.ports)}개, trigger ${count(spec.triggers)}개`,
@@ -318,6 +365,7 @@ export async function cli(spec: Spec, registry: Registry, [cmd, arg = '']: strin
     else {
       lines.push('', '맹점 (모양은 맞는데 닿지 않는 것. 직접 입력을 뺀 출발점에서 계산한다)');
       for (const g of gaps) lines.push('', `${g.title}: ${g.items.length}`, ...(g.note === undefined ? [] : [`  [${g.note}]`]), ...g.items.map((x) => `  - ${x}`));
+      if (actual) lines.push('', ...unenforced(spec, actual));
     }
     return { text: lines.join('\n'), ok: !v.length };
   }

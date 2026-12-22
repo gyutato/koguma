@@ -13,8 +13,10 @@ import type { Store } from '../db.ts';
 import { runHook } from '../hook/main.ts';
 import { entries, getOpt, isArray } from '../narrow.ts';
 import type { Args } from '../types.ts';
-import { argvOf } from './command.ts';
+import { argvOf, covers, parseLine } from './command.ts';
 import { ask } from './engine.ts';
+import { onLanded } from './sample.ts';
+import type { Landing } from './sample.ts';
 import type { FlowStep, Move, Spec, Values } from './engine.ts';
 
 const SCHEMA = join(dirname(fileURLToPath(import.meta.url)), '..', 'schema.sql');
@@ -26,7 +28,7 @@ export interface Hole { name: string; optional: boolean }
 const HOLE = /^(\[)?<([^<>]+)>(\])?$/;
 const holeOf = (v: string): Hole | null => { const m = HOLE.exec(v); return m?.[2] === undefined || !!m[1] !== !!m[3] ? null : { name: m[2], optional: !!m[1] }; };
 
-function holesIn(v: unknown): Hole[] {
+export function holesIn(v: unknown): Hole[] {
   if (typeof v === 'string') { const h = holeOf(v); return h ? [h] : []; }
   return typeof v === 'object' && v !== null ? (isArray(v) ? v : Object.values(v)).flatMap(holesIn) : [];
 }
@@ -67,14 +69,27 @@ function fill(spec: Spec, v: unknown, given: Record<string, string>): unknown {
 
 // ---- 걸음이 부르는 것 ----
 /** process 하나: hook이면 이름과 stdin, 아니면 CLI의 argv */
-export type Launch = { hook: string; input: unknown; env: Record<string, string> } | { argv: string[] };
-export interface Plan { launches: Launch[]; next: { hook: string; answer: string } | null }
+/** during은 그 hook이 도는 출발점이다(/clear의 앞 hook은 세션이 끝나는 출발점의 것이다) */
+export type Launch = { hook: string; input: unknown; env: Record<string, string>; during: string } | { argv: string[] };
+export interface Plan { launches: Launch[]; next: { hook: string; answer: string; during: string } | null }
 
 const hookName = (entry: string): string | null => /^hook (\S+)$/.exec(entry)?.[1] ?? null;
 
+/** 그 출발점의 선택지에 이 명령이 있는가. 직접 입력은 무엇이든 칠 수 있다. */
+const offers = (spec: Spec, options: string[], line: string): boolean => {
+  const names = Object.keys(spec.ops ?? {}), c = parseLine(line, names);
+  return !!c && options.some((o) => { const x = parseLine(o, names); return !!x && covers(x, c); });
+};
+/** 걸음의 by가 틀렸으면 그 까닭. */
+function misattributed(spec: Spec, op: string, by: string | undefined): string | null {
+  if (by === undefined || spec.triggers?.[by]?.direct) return null;
+  if (!spec.triggers?.[by]) return `by가 trigger가 아닙니다: ${by} (${op})`;
+  return offers(spec, (spec.flows?.[by] ?? []).flatMap((s) => s.options ?? []), op) ? null : `${by}의 선택지에 없는 명령입니다: ${op}`;
+}
+
 /** 걸음 하나가 띄우는 process들. 실제 koguma에 같은 걸음을 넣어 견줄 때(test)도 이것을 쓴다. */
 export function planOf(spec: Spec, move: Move): Plan {
-  if (move.op !== undefined) return { launches: [{ argv: argvOf(move.op) }], next: null };
+  if (move.op !== undefined) { const wrong = misattributed(spec, move.op, move.by); if (wrong) throw new Error(wrong); return { launches: [{ argv: argvOf(move.op) }], next: null }; }
   if (move.on === undefined) return { launches: [], next: null };
   const t = spec.triggers?.[move.on], given = move.with ?? {};
   if (!t) throw new Error(`없는 trigger입니다: ${move.on}`);
@@ -86,13 +101,17 @@ export function planOf(spec: Spec, move: Move): Plan {
   const env = strings(fill(spec, t.env, given)), to = answering(spec, move.on), next = to === null ? undefined : spec.triggers?.[to];
   const hook = next?.entry.map(hookName).find((n) => n !== null), answer = next?.answer === undefined ? undefined : fill(spec, next.answer, given);
   return {
-    launches: t.input.map((input, i) => ({ hook: hookName(t.entry[i] ?? '') ?? '', input: fill(spec, input, given), env })),
-    next: hook ? { hook, answer: typeof answer === 'string' ? answer : '' } : null,
+    launches: t.input.map((input, i) => ({ during: owner(spec, move.on ?? '', t.entry[i] ?? ''), hook: hookName(t.entry[i] ?? '') ?? '', input: fill(spec, input, given), env })),
+    next: hook && to !== null ? { hook, during: to, answer: typeof answer === 'string' ? answer : '' } : null,
   };
 }
 
+/** 이 진입이 flow의 start로 일으키는 다른 출발점의 것이면 그 출발점. */
+const owner = (spec: Spec, trigger: string, entry: string): string =>
+  (spec.flows?.[trigger] ?? []).map((s) => s.start).find((s) => s !== undefined && spec.triggers?.[s]?.entry.includes(entry) && spec.triggers[s].answer === undefined) ?? trigger;
+
 // ---- 본 것 ----
-export interface Call { op: string; args: Args; procedures: string[]; inner: string[]; last: { proc: string; step: number } | null }
+export interface Call { op: string; args: Args; during: string; result?: unknown; procedures: string[]; inner: string[]; last: { proc: string; step: number } | null }
 export interface Change { table: string; id: string; kind: 'new' | 'gone' | 'changed'; columns: Record<string, [Values[string] | undefined, Values[string] | undefined]> }
 export interface Report {
   move: Move; at: string; calls: Call[]; changes: Change[];
@@ -101,6 +120,12 @@ export interface Report {
   /** op의 결과와 오류 */
   results: { line: string; result?: unknown; error?: string }[];
   notes: string[];
+  /** 한 걸음 안에서 여러 번 바뀐 enum column이 지나간 값들. 앞뒤의 차이(changes)에는 나오지 않는다 */
+  passed: { table: string; id: string; column: string; values: Values[string][] }[];
+  /** 부른 명령이 누구의 선택이고, 그때 그 선택이 열려 있었는가 */
+  chosen: { by: string; actor: string; open: boolean; options: string[] } | null;
+  /** 돈 출발점들과 hook이 읽은 환경 변수의 이름 */
+  ran: string[]; env: string[];
 }
 /** 지금 고를 수 있는 선택. silent면 선택지를 알려 줄 글이 이번에 나오지 않았다 */
 export interface Choice { trigger: string; actor: string; options: string[]; source: string[]; silent: boolean }
@@ -117,6 +142,7 @@ export class World {
   private clock = START;
   private open = new Map<string, Choice[]>();
   private queue: Promise<unknown> = Promise.resolve();
+  private landings: Landing[] = [];
 
   constructor(spec: Spec) { this.spec = spec; this.reset(); }
 
@@ -126,6 +152,7 @@ export class World {
     this.local = new DatabaseSync(':memory:');
     this.board.exec(readFileSync(SCHEMA, 'utf8'));
     this.local.exec(LOCAL_SCHEMA);
+    onLanded(this.board, Object.values(this.spec.procedures ?? {}).flatMap((p) => p.steps.flatMap((s) => s.move ?? [])).filter((c, i, all) => all.indexOf(c) === i), (l) => { this.landings.push(l); });
     Object.assign(this, { moves: [], reports: [], clock: START, open: new Map() });
   }
   close(): void { this.board.close(); this.local.close(); }
@@ -155,10 +182,13 @@ export class World {
   private async take(move: Move): Promise<Report> {
     const plan = planOf(this.spec, move), registry = await ops();   // 칸이 비었으면 아무것도 바꾸지 않고 여기서 실패한다
     this.clock += move.after * 60000;
-    const before = this.tables(), report: Report = { move, at: this.now, calls: [], changes: [], told: [], results: [], notes: [] };
+    const before = this.tables(), report: Report = { move, at: this.now, calls: [], changes: [], told: [], results: [], notes: [], passed: [], chosen: this.chosen(move), ran: [], env: [] };
+    let during = move.on ?? '';
+    this.landings = [];
     const store: Store = {
       board: this.board, local: this.local, now: this.now, host: this.host, spec: this.spec,
-      called: (op, args) => { report.calls.push({ op, args, procedures: [], inner: [], last: null }); },
+      returned: (result) => { const c = report.calls.at(-1); if (c) c.result = result; },
+      called: (op, args) => { report.calls.push({ op, args, during, procedures: [], inner: [], last: null }); },
       trace: ({ proc, step, top }) => {
         const c = report.calls.at(-1);
         if (!c) return;
@@ -171,7 +201,10 @@ export class World {
     useStore(store);
     try {
       let asked = false;
-      const hook = async (name: string, input: unknown, env: Record<string, string>) => {
+      const hook = async (name: string, input: unknown, given: Record<string, string>, on: string) => {
+        during = on;
+        report.ran.push(on);
+        const env = new Proxy(given, { get(o, k, self) { if (typeof k === 'string' && !report.env.includes(k)) report.env.push(k); return Reflect.get(o, k, self); } });
         const out = await runHook(name, JSON.stringify(input), {
           env, ps: () => new Map(), spawnSummary: () => { asked = true; }, runClaude: async () => plan.next?.answer ?? '',
           log: (n, e) => { report.notes.push(`hook ${n ?? ''}이(가) 실패했다: ${e instanceof Error ? e.message : String(e)}`); },
@@ -180,12 +213,13 @@ export class World {
         if (typeof text === 'string' && text) report.told.push({ hook: name, text });
       };
       for (const l of plan.launches) {
-        if ('hook' in l) await hook(l.hook, l.input, l.env);
+        if ('hook' in l) await hook(l.hook, l.input, l.env, l.during);
         else await this.cli(l.argv, registry, report);
       }
-      if (asked && plan.next) await hook(plan.next.hook, {}, {});
+      if (asked && plan.next) await hook(plan.next.hook, {}, {}, plan.next.during);
     } finally { useStore(null); }
     report.changes = changesOf(before, this.tables());
+    report.passed = passedIn(this.landings);
     if (move.on !== undefined) this.offer(move.on, move.with ?? {}, report);
     if (!report.calls.length && !report.notes.length && (move.op ?? move.on) !== undefined) report.notes.push('부른 op가 없다');
     this.moves.push(move);
@@ -202,6 +236,17 @@ export class World {
     } catch (e) {
       report.results.push({ line, error: e instanceof KogumaError ? `${e.code}: ${e.message}` : `internal: ${e instanceof Error ? e.message : String(e)}` });
     }
+  }
+
+  /** 이 명령을 고른 쪽과, 그때 이 명령의 세션에 열려 있던 선택. */
+  private chosen(move: Move): Report['chosen'] {
+    const { op, by } = move, t = by === undefined ? undefined : this.spec.triggers?.[by];
+    if (op === undefined || by === undefined || !t) return null;
+    if (t.direct) return { by, actor: t.actor, open: true, options: [] };
+    const words = argvOf(op), all = [...this.open].filter(([s]) => words.includes(s)).flatMap(([, c]) => c), here = all.length ? all : [...this.open.values()].flat();
+    const mine = here.filter((c) => c.trigger === by && !c.silent), found = mine.find((c) => offers(this.spec, c.options, op));
+    const actor = found?.actor ?? (this.spec.flows?.[by] ?? []).find((s) => s.options && offers(this.spec, s.options, op))?.choice ?? t.actor;
+    return { by, actor, open: !!found, options: found?.options ?? [] };
   }
 
   /** 이 출발점이 연 선택을 그 세션에 적는다. 글을 내는 port가 없는 선택(파일이 알려 주는 대화)은 다음 선택이 열려도 남는다. */
@@ -269,6 +314,16 @@ export class World {
   save(title: string): string { return stringify({ title, steps: this.moves.map(({ after, ...m }) => ({ ...(after ? { after } : {}), ...m })) }, { lineWidth: 0 }); }
 }
 
+/** 같은 자리가 두 번 넘게 바뀐 것만. */
+function passedIn(landings: Landing[]): Report['passed'] {
+  const out = new Map<string, Report['passed'][number]>();
+  for (const { column: c, id, was, value, inserted } of landings) {
+    const [table = '', column = ''] = c.split('.'), found = out.get(`${c} ${id}`);
+    if (found) found.values.push(value); else out.set(`${c} ${id}`, { table, id, column, values: inserted ? [value] : [was, value] });
+  }
+  return [...out.values()].filter((p) => p.values.length > 2);
+}
+
 export function changesOf(before: Tables, after: Tables): Change[] {
   const out: Change[] = [];
   for (const [table, { keys, rows }] of after) {
@@ -299,7 +354,25 @@ export function spanText(min: number): string {
   const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
   return [d ? `${d}일` : '', h ? `${h}시간` : '', m || !min ? `${m}분` : ''].filter(Boolean).join(' ');
 }
-export const callText = (c: Call): string => `${c.op}: ${c.procedures.join(', ') || '(procedure 없음)'}${c.inner.length ? `  (안에서 ${c.inner.join(', ')})` : ''}`;
+/** op마다 언제나 도는 것(flow의 run 가운데 if가 없는 것)은 뺀다. 결과에서는 명세의 sim.result에 적힌 것만 보인다. */
+export function callText(spec: Spec, c: Call): string {
+  const always = Object.values(spec.flows ?? {}).flat().flatMap((s) => (s.run !== undefined && s.if === undefined ? [s.run] : []));
+  const procedures = c.procedures.filter((p) => !always.includes(p)), result = (spec.sim?.result ?? []).flatMap((k) => { const v = getOpt(c.result, k); return v == null ? [] : [`${k}=${String(v)}`]; });
+  return [`${c.op}${procedures.length ? `: ${procedures.join(', ')}` : ''}`, ...(c.inner.length ? [`(안에서 ${c.inner.join(', ')})`] : []), ...(result.length ? [`=> ${result.join(', ')}`] : [])].join('  ');
+}
+export const passedText = (p: Report['passed'][number]): string => `${p.table} ${p.id} ${p.column}: ${p.values.map(cellText).join(' -> ')}`;
+/** 누가 고른 것인가, 그때 고를 수 있던 것은 무엇인가. */
+export function chosenText(spec: Spec, r: Report): string | null {
+  const { chosen: c } = r;
+  if (!c) return r.move.op === undefined ? null : '누가 불렀는지 적혀 있지 않다';
+  if (spec.triggers?.[c.by]?.direct) return `${c.actor}가 직접 쳤다 (${c.by})`;
+  return c.open ? `${c.actor}의 선택 (${c.by}). 고를 수 있던 것 ${c.options.length}개: ${c.options.join(' | ')}` : `${c.actor}의 선택 (${c.by}). 이 scenario에서 그 선택이 열린 적은 없다(미리 있던 일로 본다)`;
+}
+/** 오류로 멈춘 step과 그 조건. */
+export function stoppedText(spec: Spec, r: Report): string | null {
+  const last = r.calls.at(-1)?.last, step = last ? spec.procedures?.[last.proc]?.steps[last.step - 1] : undefined;
+  return last && step?.fail ? `멈춘 곳: ${last.proc} #${last.step}${step.when === undefined ? '' : `, 조건: ${step.when.trim().replace(/\s+/g, ' ')}`}` : null;
+}
 export function changeText(c: Change): string {
   const columns = Object.entries(c.columns).map(([k, [a, b]]) => (c.kind === 'new' ? `${k}=${cellText(b)}` : c.kind === 'gone' ? `${k}=${cellText(a)}` : `${k}: ${cellText(a)} -> ${cellText(b)}`));
   return `${c.table} ${c.id} (${CHANGE_KO[c.kind]})  ${columns.join(', ')}`;
@@ -309,13 +382,20 @@ export const SILENT = 'hook이 agent에게 넘긴 글: 없음';
 /** hook이 돌았는데 agent에게 넘긴 글이 없다. */
 export const silent = (spec: Spec, r: Report): boolean => !r.told.length && r.move.on !== undefined && !!spec.triggers?.[r.move.on]?.input.length;
 
-export function reportText(spec: Spec, r: Report, n: number): string {
-  const told = r.told.flatMap(({ hook, text }) => [`  hook ${hook}이(가) agent에게 넘긴 글:`, ...text.split('\n').map((l) => `    | ${l}`)]);
+/** 이보다 긴 글은 접는다 */
+const FOLD = 15;
+
+export function reportText(spec: Spec, r: Report, n: number, full = false): string {
+  const told = r.told.flatMap(({ hook, text }) => [`  hook ${hook}이(가) agent에게 넘긴 글:`, ...folded(text.split('\n'), full).map((l) => `    | ${l}`)]);
+  const who = chosenText(spec, r), stopped = r.results.some((x) => x.error !== undefined) ? stoppedText(spec, r) : null;
   return [
     `${n}. ${r.at}  ${moveText(spec, r.move)}`,
-    ...r.calls.map((c) => `  op ${callText(c)}`),
-    ...r.changes.map((c) => `  ${changeText(c)}`), ...told, ...(silent(spec, r) ? [`  ${SILENT}`] : []),
+    ...(who ? [`  ${who}`] : []),
+    ...r.calls.map((c) => `  op ${callText(spec, c)}`),
+    ...r.changes.map((c) => `  ${changeText(c)}`), ...r.passed.map((p) => `  이 걸음 안에서 지나간 값: ${passedText(p)}`), ...told, ...(silent(spec, r) ? [`  ${SILENT}`] : []),
     ...r.results.map((x) => (x.error === undefined ? `  결과: ${JSON.stringify(x.result)}` : `  오류: ${x.error}`)),
-    ...r.notes.map((x) => `  ${x}`),
+    ...(stopped ? [`  ${stopped}`] : []), ...r.notes.map((x) => `  ${x}`),
   ].join('\n');
 }
+const folded = (lines: string[], full: boolean): string[] =>
+  (full || lines.length <= FOLD ? lines : [...lines.slice(0, 1), `(${lines.length - 1}줄을 접었다. --full로 편다)`]);

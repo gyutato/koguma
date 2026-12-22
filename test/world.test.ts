@@ -126,6 +126,30 @@ test('시간의 조건은 시계를 밀면 참이 된다', async () => {
   world.close();
 });
 
+test('오래 내려놓은 task의 조건(holds)은 정리 대화의 차례가 보는 것과 같은 순간에 참이 된다', async () => {
+  const world = new World(spec), text = Object.values(spec.flows ?? {}).flat().find((f) => f.seen_by?.includes('sort.queue'))?.condition;
+  await world.play(parseScenario(readFileSync(join(DIR, 'park-return.yaml'), 'utf8')).steps.slice(0, 8));
+  for (const [after, want] of [[7 * 1440 - 1, false], [1, true]] as const) {
+    const r = await world.step({ after, op: 'sort queue', by: 'sort_prompt' });
+    assert.equal(JSON.stringify(r.results).includes('stale_park"') && JSON.stringify(r.results).includes('"kind":"stale_park"'), want);
+    assert.equal((world.conditions().find((c) => c.text === text)?.items.length ?? 0) > 0, want);
+  }
+  world.close();
+});
+
+test('spec run은 누구의 선택인지, 판정, 지나간 값, 멈춘 곳을 보이고 긴 글은 접는다', () => {
+  const box = sandbox(), text = (file: string, ...more: string[]) => start(box.env, ['spec', 'run', join(DIR, file), ...more]).stdout;
+  const gap = text('long-gap.yaml'), split = text('split-done.yaml');
+  assert.match(gap, /agent의 선택 \(user_prompt\)\. 고를 수 있던 것 \d+개: session bind/);
+  assert.match(gap, /이 scenario에서 그 선택이 열린 적은 없다/);
+  assert.match(gap, /=> verdict=start/);
+  assert.match(gap, /지나간 값: task 1 state: now -> open -> now/);
+  assert.match(gap, /줄을 접었다/);
+  assert.doesNotMatch(gap, /left_count/);
+  assert.doesNotMatch(text('long-gap.yaml', '--full'), /줄을 접었다/);
+  assert.match(split, /멈춘 곳: epic_done_session #\d+, 조건: .*epic_all_closed/);
+});
+
 test('명령 줄에 적은 값은 CLI의 인자로 그대로 돌아온다', () => {
   for (const v of ['한 줄', 't1', '-3', "it's", 'a "b" c', '<x>', '{y}', '[z]', '2026-01-01T00:00:00.000Z', '/a/b.yaml']) assert.deepEqual(argvOf(`op ${quote(v)}`), ['op', v]);
 });

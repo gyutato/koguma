@@ -55,7 +55,9 @@ export async function call(op: string, args: Args = {}): Promise<unknown> {
   const stand = inStore();
   if (!stand) return perform(loadSpec(), op, def, ctx, args);
   stand.called(op, args);
-  return perform(stand.spec, op, def, { ...ctx, trace: stand.trace }, args);
+  const result = perform(stand.spec, op, def, { ...ctx, trace: stand.trace }, args);
+  stand.returned(result);
+  return result;
 }
 
 /** op가 부를 수 있는 procedure를 명세의 runs로 묶은 문맥. 명세에 없는 op는 부르지 못한다. */

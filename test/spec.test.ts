@@ -1,15 +1,20 @@
 // 명세 파일과 실행기. 명세의 규칙이 맞는지는 다른 테스트가 op를 통해 본다. 여기서는 틀이 지켜지는지만 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
 import { loadSpec, SPEC_FILE, validate } from '../src/spec/load.ts';
-import { analyze, enums, inspect, transitions, usage, violations } from '../src/spec/check.ts';
+import { analyze, cli, enums, GONE, inspect, transitions, usage, violations } from '../src/spec/check.ts';
 import { DatabaseSync } from 'node:sqlite';
-import { moveSql, run, SpecError } from '../src/spec/engine.ts';
+import { ask, moveSql, run, SpecError } from '../src/spec/engine.ts';
 import type { Spec } from '../src/spec/engine.ts';
 import { ops, perform } from '../src/client.ts';
+import { World } from '../src/spec/world.ts';
+import { fmtId } from '../src/board.ts';
 import { host, now } from '../src/db.ts';
+import { parseSummary } from '../src/hook/summarize.ts';
+import type { OpDef } from '../src/types.ts';
 import { fresh } from './helper.ts';
 
 test('명세가 틀에 맞고 위반이 없다', () => {
@@ -145,4 +150,131 @@ test('process의 진입마다 trigger가 있다', async () => {
   assert.equal(wired.length, 5);
   // hook summarize는 응답이 끝날 때 hook이 스스로 띄운다
   for (const e of [...wired, 'hook summarize', 'op', 'watch', 'board', 'spec']) assert.ok(entries.includes(e), e);
+});
+
+// ---- 손으로 적은 선언을 실제와 견준다 ----
+const flowOf = (s: Spec, t: string) => { const f = s.flows?.[t]; assert.ok(f, t); return f; };
+
+test('flow의 hook 줄은 실제 hook이 부른 op와 같아야 한다', async () => {
+  // 거짓 줄을 넣으면 맹점 목록에서 그 op가 빠지기 전에 위반이 된다
+  assert.match(await broken((s) => { flowOf(s, 'injected_prompt').push({ op: 'task next <글> --session <S>' }); }), /injected_prompt step 2: flow에 있지만 실제로는 한 번도 부르지 않았다: task next/);
+  assert.match(await broken((s) => { flowOf(s, 'session_end').push({ op: 'epic edit <epic> --split-done yes', if: '가끔' }); }), /session_end step \d+: flow에 있지만 실제로는 한 번도 부르지 않았다: epic edit/);
+  assert.match(await broken((s) => { s.flows!['interrupt'] = flowOf(s, 'interrupt').filter((x) => !x.op?.startsWith('hook stop')); }), /interrupt: 실제로 부른 op가 flow에 없다: hook stop/);
+  // 인자까지 본다
+  assert.match(await broken((s) => { flowOf(s, 'session_compact').find((x) => x.op?.includes('--board-sent'))!.op = 'local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P>'; }), /session_compact: 실제로 부른 op가 flow에 없다: local hook/);
+  // if가 있고 없음과 순서
+  assert.match(await broken((s) => { delete flowOf(s, 'response_end').find((x) => x.op?.startsWith('hook stop'))!.if; }), /response_end step \d+: if가 없는데 부르지 않은 때가 있다: hook stop/);
+  assert.match(await broken((s) => { flowOf(s, 'session_start').find((x) => x.op?.startsWith('local session'))!.if = '가끔'; }), /session_start step 1: if가 붙어 있지만 부르지 않은 때가 없다/);
+  assert.match(await broken((s) => { const f = flowOf(s, 'session_start'), i = f.findIndex((x) => x.op?.startsWith('local hook')); f.unshift(...f.splice(i, 1)); }), /session_start step \d+: 실제로는 앞의 줄보다 먼저 불렀다/);
+});
+
+test('견줄 hook이 없는 출발점에는 쓰는 op를 적을 수 없다', async () => {
+  assert.match(await broken((s) => { flowOf(s, 'board_open').push({ op: 'task next <글> --session <S>' }); }), /board_open step \d+: 실제와 견줄 수 없는 출발점에는 읽기만 하는 op만 적는다/);
+});
+
+test('scenario의 by는 그 출발점의 선택지에 있는 명령이어야 한다', async () => {
+  const world = new World(loadSpec());
+  await world.step({ after: 0, op: 'epic add --project p --title 에픽 --done-when 끝', by: 'sort_prompt' });
+  await assert.rejects(world.step({ after: 0, op: 'epic edit e1 --split-done yes', by: 'user_prompt' }), /user_prompt의 선택지에 없는 명령/);
+  await assert.rejects(world.step({ after: 0, op: 'count', by: '없는것' }), /by가 trigger가 아닙니다/);
+  await world.step({ after: 0, op: 'epic edit e1 --split-done yes', by: 'manual' });
+  world.close();
+});
+
+test('op의 write와 runs, forms와 코드가 찾아보는 옵션이 어긋나면 위반이다', async () => {
+  const reg = await ops(), next = reg['task.next'], view = reg['view'];
+  assert.ok(next && view);
+  const flipped = async (o: Record<string, OpDef>) => (await inspect(loadSpec(), { ...reg, ...o })).violations.join('\n');
+  assert.match(await flipped({ 'task.next': { ...next, write: false } }), /op task\.next: procedure를 부르는데 write가 아니다/);
+  assert.match(await flipped({ view: { ...view, write: true } }), /op view: write인데 부르는 procedure가 없다/);
+  assert.match(await broken((s) => { s.ops!['trail']!.forms = ['']; }), /op trail: 코드가 찾아보는 옵션이 forms에 없다: --limit/);
+  assert.match(await broken((s) => { s.ops!['count']!.forms = ['[--limit <수>]']; }), /op count: forms의 옵션을 코드가 찾아보지 않는다: --limit/);
+});
+
+test('sort.queue가 하다 만 task에만 내는 선택지도 대조된다', async () => {
+  const reg = await ops(), queue = reg['sort.queue'];
+  assert.ok(queue);
+  const run: OpDef['run'] = (ctx, args) => {
+    const r: { items: { kind: string; choices: { do: string | null }[] }[] } = JSON.parse(JSON.stringify(queue.run(ctx, args)));
+    for (const i of r.items) if (i.kind === 'open_task') for (const c of i.choices) if (c.do?.endsWith('drop')) c.do = c.do.replace(/^task set (\S+) .*/, 'task delete $1');
+    return r;
+  };
+  assert.match((await inspect(loadSpec(), { ...reg, 'sort.queue': { ...queue, run } })).violations.join(), /sort\.queue의 명령이 flow의 선택지에 없다: task delete/);
+});
+
+test('글이 없는 명령을 부르라고 하면 위반이다', async () => {
+  const root = join(dirname(SPEC_FILE), '..', '..'), rules = 'plugin/rules/session.md', dir = mkdtempSync(join(tmpdir(), 'koguma-text-')), file = join(dir, 'session.md');
+  writeFileSync(file, readFileSync(join(root, rules), 'utf8') + '\nkoguma task progress --session {S}\n');
+  assert.match(await broken((s) => { const c = flowOf(s, 'user_prompt').find((x) => x.choice); c!.source = c!.source!.map((x) => (x === rules ? relative(root, file) : x)); }), /없는 명령이 있다: koguma task progress/);
+});
+
+test('맹점: 옵션 없이 부르는 op의 옵션, 자기만 읽는 column, NULL만 들어가는 column, 값을 실제로 쓰는 곳', async () => {
+  const { gaps } = await inspect(loadSpec(), await ops());
+  const has = (title: string, item: string) => assert.ok(gaps.find((g) => g.title.startsWith(title))?.items.some((x) => x.startsWith(item)), `${title}: ${item}`);
+  has('닿는 op의 옵션', 'summary.targets: --task');
+  has('어느 곳도 읽지 않는', 'task.prev_next  (자기를 다시 쓸 때만 읽는다: set_next)');
+  has('어느 곳도 읽지 않는', 'session.parent_session_id  (');
+  has('닿는 writer가 있지만', 'epic.purpose  (');
+  has('닿는 writer가 있지만', 'project.archived_at  (');
+  has('닿지 않는 enum 값', 'proposal.source = found  (쓰는 곳: propose)');
+  has('닿지 않는 enum 값', 'proposal.source = dump  (쓰는 곳: dump_propose)');
+  assert.ok(!gaps.find((g) => g.title.startsWith('어느 곳도 읽지 않는'))?.items.some((x) => x.startsWith('epic.pos')), '순서로만 읽는 것도 읽은 것이다');
+  assert.match((await cli(loadSpec(), await ops(), ['check'])).text, /강제되지 않는 선언[\s\S]*in과 out/);
+});
+
+// ---- 틀의 의미: 머리 주석에 적힌 대로인가 ----
+const once = (procedures: Record<string, unknown>, args: Record<string, unknown> = {}) => {
+  const db = new DatabaseSync(':memory:');
+  try { return run(db, validate({ procedures }), 'p', args); } finally { db.close(); }
+};
+
+test('when은 수와 NULL만 받는다. 글이면 멈춘다', () => {
+  const p = (when: string) => ({ p: { steps: [{ when, return: { x: '1' } }] } });
+  assert.deepEqual(once(p('0.5')), { x: 1 });
+  for (const w of ['0', 'NULL', '0.0', '1 > 2']) assert.equal(once(p(w)), null, w);
+  for (const w of ["'abc'", "'0'", "''"]) assert.throws(() => once(p(w)), SpecError, w);
+});
+
+test('let과 call을 거쳐도 SQL에서 나온 type이 남는다', () => {
+  assert.deepEqual(once({
+    q: { params: ['v'], steps: [{ return: { t: 'typeof(:v)', v: ':v' } }] },
+    p: { params: ['n'], steps: [{ let: { a: '7.0', b: '7' } }, { call: 'q', args: { v: ':a' }, as: 'r' }, { return: { half: ':a / 2', whole: ':b / 2', t: ':r_t', back: 'typeof(:r_v)', n: 'typeof(:n)' } }] },
+  }, { n: 3 }), { half: 3.5, whole: 3, t: 'real', back: 'real', n: 'integer' });
+});
+
+test('as로 묶는 이름은 이번 call이 돌려주지 않았으면 NULL이다', () => {
+  assert.deepEqual(once({
+    q: { params: ['go'], steps: [{ when: ':go', return: { v: '5' } }] },
+    p: { steps: [{ call: 'q', args: { go: '1' }, as: 'r' }, { let: { first: ':r_v' } }, { call: 'q', args: { go: '0' }, as: 'r' }, { return: { first: ':first', second: ':r_v' } }] },
+  }), { first: 5, second: null });
+});
+
+test('sql에 문이 둘이면 거절한다. 주석과 끝의 ;은 괜찮다', () => {
+  const p = (sql: string) => ({ p: { steps: [{ sql }] } });
+  assert.throws(() => once(p('CREATE TABLE a (x); CREATE TABLE b (x)')), SpecError);
+  assert.equal(once(p('CREATE TABLE a (x); -- 끝\n')), null);
+  assert.throws(() => analyze(validate({ procedures: p('DELETE FROM focus; DELETE FROM task') })), SpecError);
+});
+
+test('now를 다시 묶는 것과 자기를 부르는 call은 loader가 거절한다', () => {
+  assert.throws(() => validate({ procedures: { p: { params: ['now'], steps: [] } } }), /now/);
+  assert.throws(() => validate({ procedures: { p: { steps: [{ let: { now: '1' } }] } } }), /now/);
+  assert.throws(() => validate({ procedures: { p: { steps: [{ call: 'p' }] } } }), /자기를 다시 부릅니다: p -> p/);
+  assert.throws(() => validate({ procedures: { p: { steps: [{ call: 'q' }] }, q: { steps: [{ call: 'p' }] } } }), /p -> q -> p/);
+});
+
+test('행을 지우는 것도 전이 표에 나온다', () => {
+  const t = transitions(loadSpec(), 'task.state').filter((x) => x.to === GONE);
+  assert.deepEqual(t.map((x) => x.by), ['remove_tasks']);
+});
+
+// ---- 명세와 코드에 두 번 적힌 읽기 쪽 규칙이 어긋나지 않는가 ----
+test('id의 앞 글자와 글자 수가 명세의 view와 같다', () => {
+  const { db } = fresh(), spec = loadSpec();
+  const rows = (sql: string) => new Map(ask(db, spec, sql, {}).map((r) => Object.values(r)).map(([k, v]) => [k, v]));
+  const prefix = rows('SELECT type, prefix FROM id_prefix');
+  for (const type of ['epic', 'task', 'proposal', 'dump'] as const) assert.equal(fmtId(type, 1), `${prefix.get(type)}1`);
+  const limit = rows('SELECT field, max FROM limits'), long = '가'.repeat(300), cut = parseSummary(`다음: ${long}\n이유: ${long}`);
+  assert.equal([...cut?.next_step ?? ''].length, limit.get('next_step'));
+  assert.equal([...cut?.next_why ?? ''].length, limit.get('next_why'));
 });

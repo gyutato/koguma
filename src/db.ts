@@ -23,6 +23,8 @@ export interface Store {
   spec: Spec; trace: NonNullable<Env['trace']>;
   /** op를 부를 때마다 */
   called(op: string, args: Args): void;
+  /** op가 결과를 돌려줄 때마다 */
+  returned(result: unknown): void;
 }
 let stand: Store | null = null;
 /** 갈아 끼운다. null이면 실제 저장소로 돌아간다. 끼운 동안에는 실제 저장소의 위치를 묻는 것(home)부터 실패한다. */

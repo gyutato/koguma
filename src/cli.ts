@@ -51,14 +51,14 @@ export async function main(argv: string[]): Promise<void> {
   }
   if (first === 'watch') return watch();
   if (first === 'spec' && second === 'run') {
-    const { _: [file], json } = parse(argv.slice(2));
-    if (!file) { console.log('koguma spec run <scenario 파일> [--json]'); process.exitCode = 1; return; }
+    const { _: [file], json, full } = parse(argv.slice(2));
+    if (!file) { console.log('koguma spec run <scenario 파일> [--full] [--json]'); process.exitCode = 1; return; }
     try {
       const [{ loadSpec, parseScenario }, { World, reportText }] = [await import('./spec/load.ts'), await import('./spec/world.ts')];
       const scenario = parseScenario(readFileSync(file, 'utf8')), world = new World(loadSpec());
       const reports = await world.play(scenario.steps);
       if (json) console.log(JSON.stringify({ title: scenario.title, reports, tables: Object.fromEntries([...world.tables()].map(([t, { rows }]) => [t, rows])) }, null, 2));
-      else console.log([scenario.title, ...reports.map((r, i) => reportText(world.spec, r, i + 1))].join('\n\n'));
+      else console.log([scenario.title, ...reports.map((r, i) => reportText(world.spec, r, i + 1, !!full))].join('\n\n'));
     } catch (e) { console.log(`scenario를 돌리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`); process.exitCode = 1; }
     return;
   }
