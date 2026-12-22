@@ -429,12 +429,15 @@ procedures:
           verdict: |
             CASE WHEN :started THEN 'start' WHEN :state_before IN ('open', 'park') THEN 'return'
                  WHEN :has_focus AND NOT :same THEN 'switch' ELSE 'same' END
-          record: :started OR (:has_focus AND NOT :same)
+          # 앞의 task를 끝내 FOCUS가 빈 뒤에 온 것은 떠나온 곳이 없으므로 새로 시작으로 기록한다. verdict는 그대로다.
+          # 보드에 아직 전환이 없는 맨 처음의 연결은 기록하지 않는다
+          record: :started OR (NOT :same AND (:has_focus OR EXISTS (SELECT 1 FROM switch)))
+          record_kind: CASE WHEN :started OR NOT :has_focus THEN 'start' WHEN :state_before IN ('open', 'park') THEN 'return' ELSE 'switch' END
       - when: :record
-        init: {switch.kind: "CASE :verdict WHEN 'same' THEN 'switch' ELSE :verdict END", switch.reason_source: 'NULL'}
+        init: {switch.kind: ':record_kind', switch.reason_source: 'NULL'}
         sql: |
           INSERT INTO switch (at, kind, from_kind, from_epic_id, from_task_id, from_session_id, to_kind, to_epic_id, to_task_id, to_session_id)
-          VALUES (:now, CASE :verdict WHEN 'same' THEN 'switch' ELSE :verdict END,
+          VALUES (:now, :record_kind,
                   CASE WHEN :started THEN NULL ELSE :from_kind END, CASE WHEN :started THEN NULL ELSE :from_epic_id END,
                   CASE WHEN :started THEN NULL ELSE :from_task_id END, CASE WHEN :started THEN NULL ELSE :from_session_id END,
                   :place, :epic_id, CASE WHEN :place = 'task' THEN :s_task END, :sid)

@@ -231,15 +231,17 @@ test('trail의 보드 밖: 그 제안이 채택되었으면 그 에픽이 adopte
   for (const [label, adopted] of got) assert.deepEqual(adopted, to, `${label}`);
 });
 
-test('now의 보드 밖: task를 끝낸 뒤 시작해 전환 기록이 없어도, 그 세션이 낸 제안의 글이 label이다', async () => {
+test('task를 끝내 자리가 빈 뒤 시작한 일: 떠나온 곳 없는 start로 기록되고, now의 label은 그 세션이 낸 제안의 글이다', async () => {
   const { db, ids } = await board();
   await work('B', { task: `t${ids.t3}` });
   await call('task.done', { session: 'B' });
   const before = ops.view.run(ctxOf(db));
   assert.equal(before.now, null);
   later(12);
-  await work('E', { off_board: true, propose: '사진 정리' });
+  const r = await work('E', { off_board: true, propose: '사진 정리' });
+  assert.ok('verdict' in r && r.verdict === 'same' && r.needs_reason === false, '판정은 그대로이고 사유를 묻지 않는다');
   const v = ops.view.run(ctxOf(db));
-  assert.equal(v.trail[0]?.id, before.trail[0]?.id, '빈 자리에서 시작한 일은 전환으로 기록하지 않는다');
+  assert.equal(v.trail.length, before.trail.length + 1);
+  assert.deepEqual([v.trail[0]?.kind, v.trail[0]?.from, v.trail[0]?.to?.label], ['start', null, '사진 정리']);
   assert.deepEqual([v.now?.kind, v.now?.session_id, v.now?.label], ['off_board', 'E', '사진 정리']);
 });
