@@ -1,0 +1,1551 @@
+# koguma 명세. board.db를 바꾸는 규칙은 이 파일에만 있다. koguma와 simulator가 같은 실행기(src/spec/engine.ts)로 이 파일을 실행한다.
+#
+# 틀 (실행기가 아는 것의 전부)
+#   procedure는 params와 steps를 가진다. steps는 위에서 아래로 한 번씩 돈다. 반복도 분기도 없다.
+#   값은 전부 scalar이고 이름으로 묶인다. SQL 안에서 :이름 으로 읽는다. 묶이지 않은 이름은 NULL이다.
+#   부르는 쪽이 넘긴 정수는 INTEGER, 그 밖의 수는 REAL, 글은 TEXT, 참과 거짓은 1과 0으로 묶인다.
+#   실행기가 미리 묶어 두는 이름은 params와 :now(현재 시각, UTC ISO 8601) 뿐이다.
+#   step의 낱말:
+#     when: <SQL 식>            이 step을 할지. 거짓(0, NULL)이면 건너뛴다. 아래 낱말 어느 것에나 붙는다
+#     let: {이름: <SQL 식>}     SELECT (<식>) 의 값을 이름에 묶는다. 한 let 안의 식들은 서로의 새 값을 보지 못한다
+#     sql: <SQL 문>             그대로 실행한다. enum column(CHECK .. IN)을 UPDATE하는 문은 여기에 쓰지 못한다.
+#                               값을 다른 곳에서 베껴 오는 경우만 enum: [table.column]으로 밝히고 쓴다 (전이 표에 '계산'으로 나온다)
+#     move: <table>.<column>    enum column을 바꾼다. from(생략하면 모든 값), to(값 하나. null이면 SQL NULL), where(SQL 식), set({column: SQL 식})
+#                               UPDATE <table> SET <column> = '<to>', <set..> WHERE <column> IN (<from..>) AND (<where>) 로 실행된다
+#                               set으로 다른 enum column을 바꾸지 못한다. 그 column의 move를 따로 적는다
+#     call: <procedure>         args({param: SQL 식})로 부르고, 돌려준 값을 as 뒤에 _를 붙인 이름으로 묶는다 (as: r 이면 :r_verdict)
+#     fail: <code>              그 code의 오류로 멈춘다. message(SQL 식)가 있으면 그 값이 오류 문장이다. transaction은 부른 쪽이 되돌린다
+#     return: {이름: <SQL 식>}  값을 돌려주고 멈춘다
+#   views는 TEMP VIEW로 만들어진다. 현재 시각은 한 행짜리 TEMP TABLE env(now, host)에서 읽는다.
+#   그 밖의 의미는 전부 SQLite의 것이다.
+
+views:
+  # 일하는 중인 세션: 응답을 만드는 중이거나(마지막 입력에서 두 시간 안) 응답을 마친 지 wait_grace_min 안.
+  # 시각의 차이는 ms 정수로 계산하고, 분은 내림해서 비교한다 (내림한 분 < g 는 ms < 60000 * ceil(g) 와 같다)
+  session_working: |
+    SELECT s.id FROM session s, env
+    WHERE (s.responding = 1 AND COALESCE(s.last_input_at, '') <> ''
+           AND CAST(round(unixepoch(env.now, 'subsec') * 1000) AS INTEGER) - CAST(round(unixepoch(s.last_input_at, 'subsec') * 1000) AS INTEGER) < 120 * 60000)
+       OR (COALESCE(s.last_response_at, '') <> ''
+           AND CAST(round(unixepoch(env.now, 'subsec') * 1000) AS INTEGER) - CAST(round(unixepoch(s.last_response_at, 'subsec') * 1000) AS INTEGER)
+               < 60000 * ceil(COALESCE((SELECT CAST(value AS REAL) FROM settings WHERE key = 'wait_grace_min'), 10)))
+
+  # 일하는 중이라 now로 남겨 두었지만 이제 멈춘 task와 그 task를 떠난 시각.
+  # FOCUS가 아닌 now task 가운데 연결된 세션이 하나도 일하는 중이 아닌 것. 떠난 시각은 그 세션들이 마지막으로 응답을 마친 때다
+  left_task: |
+    SELECT t.id,
+           COALESCE((SELECT MAX(COALESCE(o.last_response_at, o.last_input_at)) FROM session o
+                     WHERE o.task_id = t.id AND o.place = 'task' AND COALESCE(o.last_response_at, o.last_input_at, '') <> ''), env.now) AS at
+    FROM task t, env
+    WHERE t.state = 'now'
+      AND NOT EXISTS (SELECT 1 FROM focus f WHERE f.id = 1 AND f.kind = 'task' AND f.task_id = t.id)
+      AND NOT EXISTS (SELECT 1 FROM session o WHERE o.task_id = t.id AND o.place = 'task' AND o.id IN (SELECT id FROM session_working))
+
+  # 다 쪼갠 에픽 가운데 task가 전부 닫힌 것 (끝낸 task가 하나는 있어야 한다)
+  epic_all_closed: |
+    SELECT e.id FROM epic e
+    WHERE e.split_done
+      AND NOT EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state NOT IN ('done', 'drop'))
+      AND EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state = 'done')
+
+  # id 앞에 붙이는 글자 ('t12'의 t)
+  id_prefix: |
+    SELECT 'project' AS type, 'p' AS prefix UNION ALL SELECT 'epic', 'e' UNION ALL SELECT 'task', 't'
+    UNION ALL SELECT 'proposal', 'r' UNION ALL SELECT 'dump', 'd'
+
+  # 글자 수 제한
+  limits: |
+    SELECT 'title' AS field, 60 AS max UNION ALL SELECT 'name', 60
+    UNION ALL SELECT 'done_when', 80 UNION ALL SELECT 'next_step', 80 UNION ALL SELECT 'resume_when', 80 UNION ALL SELECT 'text', 80
+    UNION ALL SELECT 'next_why', 60 UNION ALL SELECT 'reason', 60
+    UNION ALL SELECT 'purpose', 160
+
+  # 글의 앞뒤에서 떼는 공백 문자 (JavaScript의 String.trim이 떼는 것과 같다)
+  blank: |
+    SELECT char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202,
+                8232, 8233, 8239, 8287, 12288, 65279) AS chars
+
+procedures:
+  # ---- 받아들일 글과 있어야 하는 행 ----
+
+  # 글 하나를 받아들인다: 앞뒤 공백을 떼고 길이를 본다. 빈 글은 NULL이다. label은 오류 문장에 쓰는 이름이다
+  text:
+    params: [field, value, required, label]
+    steps:
+      - let:
+          v: trim(COALESCE(:value, ''), (SELECT chars FROM blank))
+          max: SELECT max FROM limits WHERE field = :field
+      - fail: invalid
+        when: :v = '' AND :required
+        message: "COALESCE(:label, :field) || '이(가) 필요합니다.'"
+      - when: :v = ''
+        return: {v: 'NULL'}
+      - fail: too_long
+        when: length(:v) > :max
+        message: "COALESCE(:label, :field) || '은(는) ' || :max || '자까지입니다 (지금 ' || length(:v) || '자).'"
+      - return: {v: ':v'}
+
+  # id로 온 글을 수로 읽는다. 't12'와 '12'를 모두 받는다
+  parse_id:
+    params: [type, value]
+    steps:
+      - let:
+          s: trim(COALESCE(:value, ''), (SELECT chars FROM blank))
+          prefix: SELECT prefix FROM id_prefix WHERE type = :type
+      - let:
+          digits: CASE WHEN substr(:s, 1, 1) = :prefix THEN substr(:s, 2) ELSE :s END
+      - fail: invalid
+        when: :digits = '' OR :digits GLOB '*[^0-9]*'
+        message: ":type || ' id가 아닙니다: ' || COALESCE(NULLIF(:s, ''), '(빈 값)')"
+      - return: {id: 'CAST(:digits AS INTEGER)'}
+
+  need_task:
+    params: [id]
+    steps:
+      - fail: not_found
+        when: NOT EXISTS (SELECT 1 FROM task WHERE id = :id)
+        message: "'task ' || COALESCE('t' || :id, 'null') || '이(가) 없습니다.'"
+
+  need_epic:
+    params: [id]
+    steps:
+      - fail: not_found
+        when: NOT EXISTS (SELECT 1 FROM epic WHERE id = :id)
+        message: "'에픽 ' || COALESCE('e' || :id, 'null') || '이(가) 없습니다.'"
+
+  need_proposal:
+    params: [id]
+    steps:
+      - fail: not_found
+        when: NOT EXISTS (SELECT 1 FROM proposal WHERE id = :id)
+        message: "'제안 ' || COALESCE('r' || :id, 'null') || '이(가) 없습니다.'"
+
+  need_session:
+    params: [id]
+    steps:
+      - fail: not_found
+        when: NOT EXISTS (SELECT 1 FROM session WHERE id = :id)
+        message: "'세션 ' || COALESCE(NULLIF(:id, ''), '(빈 값)') || '을(를) 보드가 모릅니다.'"
+
+  # ---- 만들기 ----
+
+  ensure_project:
+    params: [name]
+    steps:
+      - call: text
+        args: {field: "'name'", value: ':name', required: '1', label: "'프로젝트 이름'"}
+        as: n
+      - when: EXISTS (SELECT 1 FROM project WHERE name = :n_v)
+        return: {id: 'SELECT id FROM project WHERE name = :n_v'}
+      - sql: INSERT INTO project (name, created_at) VALUES (:n_v, :now)
+      - return: {id: last_insert_rowid()}
+
+  create_epic:
+    params: [project, title, done_when, purpose, status]
+    steps:
+      - let:
+          st: COALESCE(:status, 'todo')
+      - fail: invalid
+        when: :st NOT IN ('backlog', 'todo', 'doing')
+        message: "'status는 backlog, todo 중 하나입니다.'"
+      - call: ensure_project
+        args: {name: ':project'}
+        as: p
+      - call: text
+        args: {field: "'title'", value: ':title', required: '1', label: "'에픽 제목'"}
+        as: t
+      - call: text
+        args: {field: "'done_when'", value: ':done_when', required: '1', label: "'끝의 조건'"}
+        as: dw
+      - call: text
+        args: {field: "'purpose'", value: ':purpose', required: '0', label: "'purpose'"}
+        as: pu
+      - sql: |
+          INSERT INTO epic (project_id, title, done_when, purpose, status, pos, created_at)
+          VALUES (:p_id, :t_v, :dw_v, :pu_v, :st, (SELECT COALESCE(MAX(pos), 0) + 1 FROM epic WHERE project_id = :p_id), :now)
+      - return: {id: last_insert_rowid(), project_id: ':p_id'}
+
+  create_task:
+    params: [epic_id, title, next_step, next_why]
+    steps:
+      - call: need_epic
+        args: {id: ':epic_id'}
+      - fail: not_allowed
+        when: (SELECT status FROM epic WHERE id = :epic_id) IN ('done', 'dropped')
+        message: "'닫힌 에픽에는 task를 만들 수 없습니다.'"
+      - call: text
+        args: {field: "'title'", value: ':title', required: '1', label: "'task 제목'"}
+        as: t
+      - call: text
+        args: {field: "'next_step'", value: ':next_step', required: '0', label: "'다음 행동'"}
+        as: ns
+      - call: text
+        args: {field: "'next_why'", value: ':next_why', required: '0', label: "'이유'"}
+        as: nw
+      - sql: |
+          INSERT INTO task (epic_id, title, pos, next_step, next_why, next_updated_at, created_at)
+          VALUES (:epic_id, :t_v, (SELECT COALESCE(MAX(pos), 0) + 1 FROM task WHERE epic_id = :epic_id), :ns_v, :nw_v,
+                  CASE WHEN :ns_v IS NOT NULL THEN :now END, :now)
+      - return: {id: last_insert_rowid()}
+
+  # ---- task와 에픽에 함께 쓰는 규칙 ----
+
+  # 다음 행동을 덮어쓴다. 직전 값 하나를 prev_next에 둔다
+  set_next:
+    params: [task_id, next_step, next_why]
+    steps:
+      - call: need_task
+        args: {id: ':task_id'}
+      - call: text
+        args: {field: "'next_step'", value: ':next_step', required: '1', label: "'다음 행동'"}
+        as: ns
+      - call: text
+        args: {field: "'next_why'", value: ':next_why', required: '0', label: "'이유'"}
+        as: nw
+      - sql: |
+          UPDATE task SET
+            prev_next = CASE WHEN COALESCE(next_step, '') <> '' THEN json_object('next_step', next_step, 'next_why', next_why) ELSE prev_next END,
+            next_step = :ns_v, next_why = :nw_v, next_updated_at = :now
+          WHERE id = :task_id
+
+  # task에 연결된 세션의 연결을 푼다. 대상은 task 하나(:task_id)이거나 에픽 :epic_id의 task들이다
+  # (:every가 참이면 전부, 아니면 닫히지 않은 것만). 사용자 세션은 미연결이 되고, 그 밖의 세션은 가리키던 곳만 잃는다
+  unbind_tasks:
+    params: [task_id, epic_id, every]
+    steps:
+      - move: session.bound_by
+        to: null
+        where: |
+          kind = 'user' AND task_id IN (SELECT id FROM task WHERE id = :task_id
+            OR (epic_id = :epic_id AND (:every OR state NOT IN ('done', 'drop'))))
+      - move: session.place
+        to: unbound
+        where: |
+          kind = 'user' AND task_id IN (SELECT id FROM task WHERE id = :task_id
+            OR (epic_id = :epic_id AND (:every OR state NOT IN ('done', 'drop'))))
+        set: {task_id: 'NULL', epic_id: 'NULL', bind_from_state: 'NULL'}
+      - sql: |
+          UPDATE session SET task_id = NULL, epic_id = NULL
+          WHERE kind <> 'user' AND task_id IN (SELECT id FROM task WHERE id = :task_id
+            OR (epic_id = :epic_id AND (:every OR state NOT IN ('done', 'drop'))))
+      - sql: |
+          DELETE FROM focus WHERE task_id IN (SELECT id FROM task WHERE id = :task_id
+            OR (epic_id = :epic_id AND (:every OR state NOT IN ('done', 'drop'))))
+
+  # 에픽을 Done이나 버림으로 닫는다. 남은 task는 함께 버림으로 닫힌다
+  close_epic:
+    params: [epic_id, status]
+    steps:
+      - fail: invalid
+        when: ":status IS NULL OR :status NOT IN ('done', 'dropped')"
+        message: "'done 또는 dropped만 됩니다.'"
+      - call: need_epic
+        args: {id: ':epic_id'}
+      - call: unbind_tasks
+        args: {task_id: 'NULL', epic_id: ':epic_id', every: '0'}
+      - move: task.state
+        from: [todo, now, open, park]
+        to: drop
+        where: epic_id = :epic_id
+        set: {closed_at: ':now'}
+      - move: session.bound_by
+        to: null
+        where: epic_id = :epic_id AND place = 'unassigned'
+      - move: session.place
+        from: [unassigned]
+        to: unbound
+        where: epic_id = :epic_id
+        set: {epic_id: 'NULL'}
+      - sql: DELETE FROM focus WHERE epic_id = :epic_id AND kind = 'unassigned'
+      - when: :status = 'done'
+        move: epic.status
+        to: done
+        where: id = :epic_id
+        set: {closed_at: ':now'}
+      - when: :status = 'dropped'
+        move: epic.status
+        to: dropped
+        where: id = :epic_id
+        set: {closed_at: ':now'}
+
+  # 이제 멈춘 task(left_task)를 하다 맒으로 바꾼다. op마다 먼저 살핀다: 입력이 없는 동안에도 count와 view가 맞아야 한다
+  left_count:
+    params: []
+    steps:
+      - return: {n: SELECT COUNT(*) FROM left_task}
+
+  settle_left:
+    params: []
+    steps:
+      - let:
+          n: SELECT COUNT(*) FROM left_task
+      - move: task.state
+        from: [now]
+        to: open
+        where: id IN (SELECT id FROM left_task)
+        set: {left_at: (SELECT l.at FROM left_task l WHERE l.id = task.id)}
+      - return: {n: ':n'}
+
+  touch_task_session:
+    params: [task_id, session_id]
+    steps:
+      - sql: |
+          INSERT INTO task_session (task_id, session_id, first_at, last_at) VALUES (:task_id, :session_id, :now, :now)
+          ON CONFLICT(task_id, session_id) DO UPDATE SET last_at = excluded.last_at
+
+  # 세션 :sid가 자기 place에 도착했다. session 행의 place, epic_id, task_id는 이미 정해져 있다
+  arrive:
+    params: [sid, started]
+    steps:
+      - fail: not_bound
+        when: (SELECT place FROM session WHERE id = :sid) = 'unbound'
+        message: "'연결되지 않은 세션은 도착 처리를 하지 않습니다.'"
+      - let:
+          started: :started OR (SELECT pending_start FROM session WHERE id = :sid)
+          place: SELECT place FROM session WHERE id = :sid
+          s_task: SELECT task_id FROM session WHERE id = :sid
+          s_epic: SELECT epic_id FROM session WHERE id = :sid
+          has_focus: EXISTS (SELECT 1 FROM focus WHERE id = 1)
+      - let:
+          # task는 task로, task 미정은 세션과 에픽으로, 보드 밖은 세션으로 비교한다
+          same: |
+            EXISTS (SELECT 1 FROM focus f JOIN session s ON s.id = :sid WHERE f.id = 1 AND f.kind = s.place AND
+              CASE s.place WHEN 'task' THEN f.task_id IS s.task_id
+                           WHEN 'unassigned' THEN f.session_id = s.id AND f.epic_id IS s.epic_id
+                           ELSE f.session_id = s.id END)
+          state_before: SELECT state FROM task WHERE :place = 'task' AND id = :s_task
+      - fail: not_found
+        when: :place = 'task' AND :state_before IS NULL
+        message: "'task ' || COALESCE('t' || :s_task, 'null') || '이(가) 없습니다.'"
+
+      # 같은 곳을 끊김 없이 이어 감
+      - let:
+          cont: :same AND NOT :started AND (:place <> 'task' OR :state_before = 'now')
+      - when: :cont
+        sql: UPDATE focus SET session_id = :sid WHERE id = 1
+      - when: :cont AND :place = 'task'
+        call: touch_task_session
+        args: {task_id: ':s_task', session_id: ':sid'}
+      - when: :cont
+        return: {verdict: "'same'", state_before: ':state_before', leaving: '0', left_open: '0', switch_id: 'NULL', needs_reason: '0'}
+
+      # 떠나온 쪽
+      - let:
+          leaving: :has_focus AND NOT :same AND NOT :started
+          from_kind: SELECT kind FROM focus WHERE id = 1
+          from_epic_id: SELECT epic_id FROM focus WHERE id = 1
+          from_task_id: SELECT task_id FROM focus WHERE id = 1
+          from_session_id: SELECT session_id FROM focus WHERE id = 1
+          from_since: |
+            SELECT COALESCE((SELECT last_input_at FROM session WHERE id = f.session_id), f.since) FROM focus f WHERE f.id = 1
+      - let:
+          left_open: |
+            :leaving AND :from_kind = 'task' AND (SELECT state FROM task WHERE id = :from_task_id) = 'now'
+              AND NOT EXISTS (
+                SELECT 1 FROM session o WHERE o.task_id = :from_task_id AND o.place = 'task' AND o.id <> :sid
+                  AND o.id IN (SELECT id FROM session_working))
+      - when: :left_open
+        move: task.state
+        from: [now]
+        to: open
+        where: id = :from_task_id
+        set: {left_at: ':now'}
+
+      # 도착한 쪽
+      - let:
+          epic_id: CASE WHEN :place = 'task' THEN (SELECT epic_id FROM task WHERE id = :s_task) ELSE :s_epic END
+      - when: :place = 'task'
+        move: task.state
+        to: now
+        where: id = :s_task
+        set: {left_at: 'NULL', parked_at: 'NULL', closed_at: 'NULL'}
+      - when: :place = 'task'
+        call: touch_task_session
+        args: {task_id: ':s_task', session_id: ':sid'}
+      - move: epic.status
+        from: [backlog, todo, done, dropped]
+        to: doing
+        where: id = :epic_id
+        set: {closed_at: 'NULL'}
+      - sql: UPDATE session SET bind_from_state = :state_before, pending_start = 0, epic_id = :epic_id WHERE id = :sid
+
+      # 전환의 종류와 기록
+      - let:
+          verdict: |
+            CASE WHEN :started THEN 'start' WHEN :state_before IN ('open', 'park') THEN 'return'
+                 WHEN :has_focus AND NOT :same THEN 'switch' ELSE 'same' END
+          record: :started OR (:has_focus AND NOT :same)
+      - when: :record
+        sql: |
+          INSERT INTO switch (at, kind, from_kind, from_epic_id, from_task_id, from_session_id, to_kind, to_epic_id, to_task_id, to_session_id)
+          VALUES (:now, CASE :verdict WHEN 'same' THEN 'switch' ELSE :verdict END,
+                  CASE WHEN :started THEN NULL ELSE :from_kind END, CASE WHEN :started THEN NULL ELSE :from_epic_id END,
+                  CASE WHEN :started THEN NULL ELSE :from_task_id END, CASE WHEN :started THEN NULL ELSE :from_session_id END,
+                  :place, :epic_id, CASE WHEN :place = 'task' THEN :s_task END, :sid)
+      - when: :record
+        let:
+          switch_id: SELECT MAX(id) FROM switch
+      - when: :record
+        sql: |
+          DELETE FROM switch WHERE id NOT IN (SELECT id FROM switch ORDER BY id DESC
+            LIMIT COALESCE((SELECT CAST(value AS REAL) FROM settings WHERE key = 'trail_keep'), 50))
+      - enum: [focus.kind]     # 도착한 세션의 place를 그대로 옮긴다
+        sql: |
+          INSERT INTO focus (id, session_id, kind, epic_id, task_id, since)
+          VALUES (1, :sid, :place, :epic_id, CASE WHEN :place = 'task' THEN :s_task END, :now)
+          ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, kind = excluded.kind,
+            epic_id = excluded.epic_id, task_id = excluded.task_id, since = excluded.since
+      - return:
+          verdict: :verdict
+          state_before: :state_before
+          leaving: :leaving
+          left_open: :left_open
+          from_kind: :from_kind
+          from_epic_id: :from_epic_id
+          from_task_id: :from_task_id
+          from_since: :from_since
+          switch_id: :switch_id
+          # 보드 밖으로 온 것은 되묻기가 먼저다. 사유를 따로 묻지 않는다
+          needs_reason: :verdict = 'switch' AND :leaving AND :place <> 'off_board'
+
+  # ---- hook이 부르는 것 ----
+
+  # 사용자가 세션 :sid에 입력했다. verdict는 skip(전환을 만들지 않는 세션), unbound(아직 연결하지 않음), 아니면 arrive의 것이다
+  hook_prompt:
+    params: [sid, host, spawned, parent_id, sort]
+    steps:
+      - fail: invalid
+        when: COALESCE(:sid, '') = ''
+        message: "'session_id가 필요합니다.'"
+      - let:
+          is_new: NOT EXISTS (SELECT 1 FROM session WHERE id = :sid)
+          s_host: COALESCE(NULLIF(:host, ''), (SELECT host FROM env))
+      # 띄운 세션은 부모의 연결을 물려받는다. 부모를 모르면 kind만 표시한다
+      - when: :is_new AND :spawned
+        sql: |
+          INSERT INTO session (id, host, kind, parent_session_id, place, epic_id, task_id, created_at)
+          SELECT :sid, :s_host, 'spawned', :parent_id, COALESCE(p.place, 'unbound'), p.epic_id, p.task_id, :now
+          FROM (SELECT 1) LEFT JOIN session p ON p.id = :parent_id
+      - when: :is_new AND :spawned AND (SELECT task_id FROM session WHERE id = :sid) IS NOT NULL
+        call: touch_task_session
+        args: {task_id: 'SELECT task_id FROM session WHERE id = :sid', session_id: ':sid'}
+      - when: :is_new AND NOT COALESCE(:spawned, 0)
+        sql: INSERT INTO session (id, host, created_at) VALUES (:sid, :s_host, :now)
+      - let:
+          kind: SELECT kind FROM session WHERE id = :sid
+          place: SELECT place FROM session WHERE id = :sid
+
+      # 전환을 만들지 않는 세션. FOCUS도 건드리지 않는다. 정리 대화를 여는 입력(:sort)도 도착으로 치지 않는다
+      - when: :kind <> 'user' OR :sort
+        sql: UPDATE session SET last_input_at = :now, responding = 1 WHERE id = :sid
+      - when: :kind <> 'user' OR :sort
+        return: {verdict: "'skip'"}
+
+      # 긴 공백 뒤의 첫 입력이면 새로 시작이다. 이 세션의 이번 입력을 적기 전에 본다. 하던 task는 마지막 입력 때 떠난 것으로 둔다
+      - let:
+          last: SELECT MAX(last_input_at) FROM session WHERE kind = 'user'
+      - let:
+          started: |
+            COALESCE(:last, '') <> '' AND
+            CAST(round(unixepoch(:now, 'subsec') * 1000) AS INTEGER) - CAST(round(unixepoch(:last, 'subsec') * 1000) AS INTEGER)
+              > 3600000 * COALESCE((SELECT CAST(value AS REAL) FROM settings WHERE key = 'idle_gap_hours'), 6)
+      - when: :started
+        move: task.state
+        from: [now]
+        to: open
+        set: {left_at: ':last'}
+      - sql: UPDATE session SET last_input_at = :now, responding = 1 WHERE id = :sid
+
+      # 아직 연결하지 않은 세션. "새로 시작"은 연결할 때 기록한다
+      - when: :place = 'unbound' AND :started
+        sql: UPDATE session SET pending_start = 1 WHERE id = :sid
+      - when: :place = 'unbound'
+        return: {verdict: "'unbound'"}
+
+      - call: arrive
+        args: {sid: ':sid', started: ':started'}
+        as: a
+      - return:
+          verdict: :a_verdict
+          state_before: :a_state_before
+          leaving: :a_leaving
+          left_open: :a_left_open
+          from_kind: :a_from_kind
+          from_epic_id: :a_from_epic_id
+          from_task_id: :a_from_task_id
+          from_since: :a_from_since
+          switch_id: :a_switch_id
+          needs_reason: :a_needs_reason
+
+  hook_stop:
+    params: [sid]
+    steps:
+      - sql: UPDATE session SET responding = 0, last_response_at = :now WHERE id = :sid
+
+  # ---- 작업 세션이 부르는 것 ----
+
+  # 세션을 task(:mode = task), 에픽의 task 미정(epic), 보드 밖(off_board)에 연결하거나, 전환을 만들지 않는 세션(unrelated, tidy)으로 바꾼다
+  session_bind:
+    params: [sid, n_modes, mode, task, epic, by, propose]
+    steps:
+      - call: need_session
+        args: {id: ':sid'}
+      - fail: invalid
+        when: :n_modes <> 1
+        message: "'--task, --epic, --off-board, --unrelated, --tidy 가운데 하나만 줍니다.'"
+      - let:
+          kind: SELECT kind FROM session WHERE id = :sid
+          place: SELECT place FROM session WHERE id = :sid
+
+      # 작업 세션(지금 연결되어 있거나 task를 작업한 적이 있는 세션)에서 정리 대화를 열면 그 세션을 그대로 둔다
+      - when: ":mode = 'tidy' AND :kind = 'user' AND (:place <> 'unbound' OR EXISTS (SELECT 1 FROM task_session WHERE session_id = :sid))"
+        return: {ok: '1', kept: '1'}
+      # 전환을 만들지 않는 세션이 된다. 남은 연결은 풀어 "일하는 중인 세션"으로 세지 않게 한다
+      - when: :mode = 'unrelated'
+        move: session.kind
+        to: unrelated
+        where: id = :sid
+      - when: :mode = 'tidy'
+        move: session.kind
+        to: tidy
+        where: id = :sid
+      - when: :mode IN ('unrelated', 'tidy')
+        move: session.bound_by
+        to: null
+        where: id = :sid
+      - when: :mode IN ('unrelated', 'tidy')
+        move: session.place
+        to: unbound
+        where: id = :sid
+        set: {epic_id: 'NULL', task_id: 'NULL'}
+      - when: :mode IN ('unrelated', 'tidy')
+        return: {ok: '1', kept: '0'}
+
+      - fail: not_allowed
+        when: :kind = 'spawned'
+        message: "'띄운 세션은 띄운 쪽의 연결을 물려받으므로 따로 연결하지 않습니다.'"
+      - let:
+          b: COALESCE(:by, 'inferred')
+      - fail: invalid
+        when: :b NOT IN ('inferred', 'asked')
+        message: "'--by는 inferred 또는 asked입니다.'"
+
+      - when: :mode = 'task'
+        call: parse_id
+        args: {type: "'task'", value: ':task'}
+        as: task
+      - when: :mode = 'task'
+        call: need_task
+        args: {id: ':task_id'}
+      - fail: not_allowed
+        when: :mode = 'task' AND (SELECT state FROM task WHERE id = :task_id) = 'drop'
+        message: "'버린 task에는 연결하지 않습니다. 정리 대화에서 되살린 뒤 연결합니다.'"
+      - when: :mode = 'epic'
+        call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - when: :mode = 'epic'
+        call: need_epic
+        args: {id: ':epic_id'}
+      - fail: not_allowed
+        when: :mode = 'epic' AND (SELECT status FROM epic WHERE id = :epic_id) = 'dropped'
+        message: "'버린 에픽에는 연결하지 않습니다.'"
+      - when: :mode = 'epic'
+        call: text
+        args: {field: "'text'", value: ':propose', required: '1', label: "'작업 한 줄(--propose)'"}
+        as: pe
+      - when: :mode = 'off_board'
+        call: text
+        args: {field: "'text'", value: ':propose', required: '1', label: "'새 일 한 줄(--propose)'"}
+        as: po
+      - let:
+          text: COALESCE(:pe_v, :po_v)
+
+      - move: session.kind
+        to: user
+        where: id = :sid
+      - when: :mode = 'task'
+        move: session.place
+        to: task
+        where: id = :sid
+        set: {epic_id: '(SELECT epic_id FROM task WHERE id = :task_id)', task_id: ':task_id'}
+      - when: :mode = 'epic'
+        move: session.place
+        to: unassigned
+        where: id = :sid
+        set: {epic_id: ':epic_id', task_id: 'NULL'}
+      - when: :mode = 'off_board'
+        move: session.place
+        to: off_board
+        where: id = :sid
+        set: {epic_id: 'NULL', task_id: 'NULL'}
+      - when: :b = 'inferred'
+        move: session.bound_by
+        to: inferred
+        where: id = :sid
+      - when: :b = 'asked'
+        move: session.bound_by
+        to: asked
+        where: id = :sid
+
+      # task 미정은 그 에픽의 task 후보를, 보드 밖은 에픽 후보를 제안함에 남긴다
+      - when: :text IS NOT NULL
+        sql: |
+          INSERT INTO proposal (text, kind, epic_id, source, session_id, created_at)
+          VALUES (:text, CASE WHEN :mode = 'epic' THEN 'task' ELSE 'epic' END, CASE WHEN :mode = 'epic' THEN :epic_id END,
+                  CASE WHEN :mode = 'epic' THEN 'unassigned' ELSE 'off_board' END, :sid, :now)
+      - when: :text IS NOT NULL
+        let:
+          proposal_id: last_insert_rowid()
+
+      - call: arrive
+        args: {sid: ':sid', started: '0'}
+        as: a
+      - return:
+          ok: '0'
+          place: SELECT place FROM session WHERE id = :sid
+          proposal_id: :proposal_id
+          text: :text
+          verdict: :a_verdict
+          state_before: :a_state_before
+          leaving: :a_leaving
+          left_open: :a_left_open
+          from_kind: :a_from_kind
+          from_epic_id: :a_from_epic_id
+          from_task_id: :a_from_task_id
+          from_since: :a_from_since
+          switch_id: :a_switch_id
+          needs_reason: :a_needs_reason
+
+  # 세션이 자기가 낸 제안을 채택한다. 보드 밖이나 task 미정이던 그 세션의 자리가 그대로 task가 된다
+  proposal_adopt_session:
+    params: [sid, proposal, project, title, done_when, task_title]
+    steps:
+      - call: need_session
+        args: {id: ':sid'}
+      - call: parse_id
+        args: {type: "'proposal'", value: ':proposal'}
+        as: proposal
+      - call: need_proposal
+        args: {id: ':proposal_id'}
+      - fail: not_allowed
+        when: (SELECT session_id FROM proposal WHERE id = :proposal_id) IS NOT :sid
+        message: "'세션은 자기가 낸 제안만 채택할 수 있습니다.'"
+      - fail: not_allowed
+        when: (SELECT state FROM proposal WHERE id = :proposal_id) <> 'pending'
+        message: "'제안 r' || :proposal_id || '은(는) 이미 결정되었습니다 (' || (SELECT state FROM proposal WHERE id = :proposal_id) || ').'"
+      - let:
+          kind: SELECT kind FROM proposal WHERE id = :proposal_id
+          text: SELECT text FROM proposal WHERE id = :proposal_id
+          r_epic: SELECT epic_id FROM proposal WHERE id = :proposal_id
+
+      - when: :kind = 'epic'
+        call: create_epic
+        args: {project: ':project', title: 'COALESCE(:title, :text)', done_when: ':done_when', purpose: 'NULL', status: 'NULL'}
+        as: e
+      - when: :kind = 'epic'
+        call: create_task
+        args: {epic_id: ':e_id', title: 'COALESCE(:task_title, (SELECT title FROM epic WHERE id = :e_id))', next_step: 'NULL', next_why: 'NULL'}
+        as: t1
+      - when: :kind <> 'epic'
+        call: need_epic
+        args: {id: ':r_epic'}
+      - when: :kind <> 'epic'
+        call: create_task
+        args: {epic_id: ':r_epic', title: 'COALESCE(:title, :text)', next_step: 'NULL', next_why: 'NULL'}
+        as: t2
+      - let:
+          epic_id: COALESCE(:e_id, :r_epic)
+          task_id: COALESCE(:t1_id, :t2_id)
+      - move: proposal.state
+        from: [pending]
+        to: adopted
+        where: id = :proposal_id
+        set: {adopted_ref: "CASE WHEN :kind = 'epic' THEN 'e' || :epic_id ELSE 't' || :task_id END", closed_at: ':now'}
+
+      # 전환이 아니다. FOCUS를 먼저 옮겨 두면 arrive가 같은 곳으로 보고 전환도 사유 질문도 만들지 않는다
+      - move: focus.kind
+        from: [off_board, unassigned]
+        to: task
+        where: id = 1 AND session_id = :sid AND kind = (SELECT place FROM session WHERE id = :sid)
+        set: {epic_id: ':epic_id', task_id: ':task_id'}
+      - move: session.kind
+        to: user
+        where: id = :sid
+      - move: session.place
+        to: task
+        where: id = :sid
+        set: {epic_id: ':epic_id', task_id: ':task_id'}
+      - move: session.bound_by
+        to: asked
+        where: id = :sid
+
+      - call: arrive
+        args: {sid: ':sid', started: '0'}
+        as: a
+      - return:
+          epic_id: :epic_id
+          task_id: :task_id
+          verdict: :a_verdict
+          state_before: :a_state_before
+          leaving: :a_leaving
+          left_open: :a_left_open
+          from_kind: :a_from_kind
+          from_epic_id: :a_from_epic_id
+          from_task_id: :a_from_task_id
+          from_since: :a_from_since
+          switch_id: :a_switch_id
+          needs_reason: :a_needs_reason
+
+  # 세션이 연결된 task. task 미정, 보드 밖, 미연결이면 not_bound
+  bound_task:
+    params: [sid]
+    steps:
+      - call: need_session
+        args: {id: ':sid'}
+      - fail: not_bound
+        when: (SELECT place FROM session WHERE id = :sid) <> 'task'
+        message: "'이 세션은 task에 연결되어 있지 않습니다.'"
+      - call: need_task
+        args: {id: 'SELECT task_id FROM session WHERE id = :sid'}
+      - return: {task_id: 'SELECT task_id FROM session WHERE id = :sid'}
+
+  # 이 세션에 마지막으로 도착한 기록이 사유를 기다리는 전환일 때만 사유를 붙인다. 더 오래된 것에 잘못 붙이지 않기 위해서다
+  switch_reason:
+    params: [sid, source, reason]
+    steps:
+      - call: need_session
+        args: {id: ':sid'}
+      - let:
+          src: COALESCE(:source, 'inferred')
+      - fail: invalid
+        when: :src NOT IN ('inferred', 'asked', 'none')
+        message: "'--source는 inferred, asked, none 가운데 하나입니다.'"
+      - when: :src <> 'none'
+        call: text
+        args: {field: "'reason'", value: ':reason', required: '1', label: "'사유'"}
+        as: re
+      - let:
+          w: SELECT id FROM switch WHERE to_session_id = :sid ORDER BY id DESC LIMIT 1
+      - fail: not_found
+        when: |
+          :w IS NULL OR (SELECT kind FROM switch WHERE id = :w) <> 'switch'
+            OR COALESCE((SELECT reason_source FROM switch WHERE id = :w), '') <> ''
+        message: "'이 세션에 사유를 붙일 전환이 없습니다.'"
+      - when: :src = 'inferred'
+        move: switch.reason_source
+        to: inferred
+        where: id = :w
+        set: {reason: ':re_v'}
+      - when: :src = 'asked'
+        move: switch.reason_source
+        to: asked
+        where: id = :w
+        set: {reason: ':re_v'}
+      - when: :src = 'none'
+        move: switch.reason_source
+        to: none
+        where: id = :w
+        set: {reason: 'NULL'}
+      - return: {switch_id: ':w'}
+
+  task_next:
+    params: [sid, next_step, next_why]
+    steps:
+      - call: bound_task
+        args: {sid: ':sid'}
+        as: b
+      - call: set_next
+        args: {task_id: ':b_task_id', next_step: ':next_step', next_why: ':next_why'}
+      - return: {task_id: ':b_task_id'}
+
+  # 끝내거나 내려놓으면 연결을 풀고 FOCUS도 지운다. 연결이 남으면 이 세션의 다음 입력이 그 task를 말없이 다시 연다
+  task_done:
+    params: [sid]
+    steps:
+      - call: bound_task
+        args: {sid: ':sid'}
+        as: b
+      - let:
+          epic_id: SELECT epic_id FROM task WHERE id = :b_task_id
+      - move: task.state
+        to: done
+        where: id = :b_task_id
+        set: {closed_at: ':now'}
+      - call: unbind_tasks
+        args: {task_id: ':b_task_id', epic_id: 'NULL', every: '0'}
+      - return:
+          task_id: :b_task_id
+          epic_id: :epic_id
+          epic_last: :epic_id IN (SELECT id FROM epic_all_closed)
+
+  task_park:
+    params: [sid, next_step, next_why, resume_when]
+    steps:
+      - call: bound_task
+        args: {sid: ':sid'}
+        as: b
+      - fail: not_allowed
+        when: (SELECT state FROM task WHERE id = :b_task_id) NOT IN ('now', 'open', 'park')
+        message: "(SELECT state FROM task WHERE id = :b_task_id) || '인 task는 내려놓지 않습니다.'"
+      - call: text
+        args: {field: "'next_step'", value: ':next_step', required: '1', label: "'다음 행동(--next)'"}
+      - call: text
+        args: {field: "'resume_when'", value: ':resume_when', required: '1', label: "'다시 올 계기(--resume-when)'"}
+        as: rw
+      - call: set_next
+        args: {task_id: ':b_task_id', next_step: ':next_step', next_why: ':next_why'}
+      - move: task.state
+        from: [now, open, park]
+        to: park
+        where: id = :b_task_id
+        set: {parked_at: ':now', left_at: 'NULL', resume_when: ':rw_v'}
+      - call: unbind_tasks
+        args: {task_id: ':b_task_id', epic_id: 'NULL', every: '0'}
+      - return: {task_id: ':b_task_id'}
+
+  # 세션은 task를 버리지 못한다. 다 쪼갠 에픽의 task가 모두 닫혔을 때만 세션이 에픽을 끝낸다.
+  # task_done이 연결을 풀므로, 연결이 없으면 이 세션이 마지막으로 작업한 task의 에픽을 본다
+  epic_done_session:
+    params: [sid]
+    steps:
+      - call: need_session
+        args: {id: ':sid'}
+      - let:
+          task_id: |
+            CASE WHEN (SELECT place FROM session WHERE id = :sid) = 'task' THEN (SELECT task_id FROM session WHERE id = :sid)
+                 ELSE (SELECT task_id FROM task_session WHERE session_id = :sid ORDER BY last_at DESC LIMIT 1) END
+      - fail: not_bound
+        when: :task_id IS NULL
+        message: "'이 세션이 작업한 task가 없습니다.'"
+      - call: need_task
+        args: {id: ':task_id'}
+      - let:
+          epic_id: SELECT epic_id FROM task WHERE id = :task_id
+      - fail: not_allowed
+        when: :epic_id NOT IN (SELECT id FROM epic_all_closed)
+        message: "'다 쪼갠 에픽의 task가 모두 닫혔을 때만 세션이 에픽을 끝냅니다.'"
+      - call: close_epic
+        args: {epic_id: ':epic_id', status: "'done'"}
+      - return: {epic_id: ':epic_id'}
+
+  # 제안함에 후보를 넣는다. 세션이 냈으면 found, 사용자가 냈으면 user다
+  propose:
+    params: [text, sid, epic, kind]
+    steps:
+      - call: text
+        args: {field: "'text'", value: ':text', required: '1', label: "'제안'"}
+        as: p
+      - when: :sid IS NOT NULL
+        call: need_session
+        args: {id: ':sid'}
+      - when: :epic IS NOT NULL
+        call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - when: :epic_id IS NOT NULL
+        call: need_epic
+        args: {id: ':epic_id'}
+      - let:
+          k: "COALESCE(:kind, CASE WHEN :epic_id IS NOT NULL THEN 'task' ELSE 'epic' END)"
+      - fail: invalid
+        when: :k NOT IN ('epic', 'task')
+        message: "'--kind는 epic 또는 task입니다.'"
+      - fail: invalid
+        when: :k = 'task' AND :epic_id IS NULL
+        message: "'task 후보는 --epic으로 에픽을 알려 주십시오.'"
+      - sql: |
+          INSERT INTO proposal (text, kind, epic_id, source, session_id, created_at)
+          VALUES (:p_v, :k, CASE WHEN :k = 'task' THEN :epic_id END, CASE WHEN :sid IS NOT NULL THEN 'found' ELSE 'user' END, :sid, :now)
+      - return: {id: last_insert_rowid()}
+
+  # ---- 편집용: 정리 대화와 사용자만 부른다 ----
+
+  # 보관한 프로젝트에 에픽을 넣으면 화면에서 보이지 않는 에픽이 생긴다. 넣는 순간 보관을 푼다
+  unarchive:
+    params: [project_id]
+    steps:
+      - sql: UPDATE project SET archived_at = NULL WHERE id = :project_id AND archived_at IS NOT NULL
+
+  # 이름이나 id로 프로젝트를 찾는다. 사람은 이름을 기억하므로 이름을 먼저 본다
+  find_project:
+    params: [value]
+    steps:
+      - let:
+          name: trim(COALESCE(:value, ''), (SELECT chars FROM blank))
+      - let:
+          digits: CASE WHEN substr(:name, 1, 1) = 'p' THEN substr(:name, 2) ELSE :name END
+      - let:
+          found: |
+            COALESCE((SELECT id FROM project WHERE name = :name),
+                     (SELECT id FROM project WHERE :digits <> '' AND :digits NOT GLOB '*[^0-9]*' AND id = CAST(:digits AS INTEGER)))
+      - fail: not_found
+        when: :found IS NULL
+        message: "'프로젝트 ' || COALESCE(NULLIF(:name, ''), '(빈 값)') || '이(가) 없습니다.'"
+      - return: {id: ':found'}
+
+  project_add:
+    params: [name]
+    steps:
+      - call: text
+        args: {field: "'name'", value: ':name', required: '1', label: "'프로젝트 이름'"}
+        as: n
+      - fail: conflict
+        when: EXISTS (SELECT 1 FROM project WHERE name = :n_v AND archived_at IS NULL)
+        message: "'프로젝트 ' || :n_v || '은(는) 이미 있습니다.'"
+      - call: ensure_project
+        args: {name: ':n_v'}
+        as: p
+      - call: unarchive
+        args: {project_id: ':p_id'}
+      - return: {id: ':p_id'}
+
+  # 닫히지 않은 에픽을 숨기면 N에는 세는데 화면에는 없는 자리가 생긴다
+  project_archive:
+    params: [value]
+    steps:
+      - call: find_project
+        args: {value: ':value'}
+        as: p
+      - let:
+          open: SELECT COUNT(*) FROM epic WHERE project_id = :p_id AND status NOT IN ('done', 'dropped')
+      - fail: not_allowed
+        when: :open > 0
+        message: "'프로젝트 ' || (SELECT name FROM project WHERE id = :p_id) || '에 닫히지 않은 에픽이 ' || :open || '개 있습니다. 끝내거나 버린 뒤 보관합니다.'"
+      - sql: UPDATE project SET archived_at = COALESCE(archived_at, :now) WHERE id = :p_id
+      - return: {id: ':p_id'}
+
+  epic_add:
+    params: [project, title, done_when, purpose, status]
+    steps:
+      - fail: invalid
+        when: COALESCE(:status, 'todo') NOT IN ('backlog', 'todo')
+        message: "'--status는 backlog 또는 todo입니다.'"
+      - call: create_epic
+        args: {project: ':project', title: ':title', done_when: ':done_when', purpose: ':purpose', status: ':status'}
+        as: e
+      - call: unarchive
+        args: {project_id: ':e_project_id'}
+      - return: {id: ':e_id'}
+
+  # 준 필드만 고친다 (주지 않은 것은 NULL로 온다)
+  epic_edit:
+    params: [epic, title, done_when, purpose, project, split_done]
+    steps:
+      - call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - call: need_epic
+        args: {id: ':epic_id'}
+      - when: :title IS NOT NULL
+        call: text
+        args: {field: "'title'", value: ':title', required: '1', label: "'에픽 제목'"}
+        as: t
+      - when: :done_when IS NOT NULL
+        call: text
+        args: {field: "'done_when'", value: ':done_when', required: '1', label: "'끝의 조건'"}
+        as: dw
+      - when: :purpose IS NOT NULL
+        call: text
+        args: {field: "'purpose'", value: ':purpose', required: '0', label: "'purpose'"}
+        as: pu
+      - when: :project IS NOT NULL
+        call: ensure_project
+        args: {name: ':project'}
+        as: p
+      - when: :project IS NOT NULL
+        call: unarchive
+        args: {project_id: ':p_id'}
+      - fail: invalid
+        when: :split_done IS NOT NULL AND :split_done NOT IN ('yes', 'no')
+        message: "'--split-done은 yes 또는 no입니다.'"
+      - when: :title IS NOT NULL
+        sql: UPDATE epic SET title = :t_v WHERE id = :epic_id
+      - when: :done_when IS NOT NULL
+        sql: UPDATE epic SET done_when = :dw_v WHERE id = :epic_id
+      - when: :purpose IS NOT NULL
+        sql: UPDATE epic SET purpose = :pu_v WHERE id = :epic_id
+      - when: :project IS NOT NULL
+        sql: UPDATE epic SET project_id = :p_id WHERE id = :epic_id
+      - when: :split_done IS NOT NULL
+        sql: UPDATE epic SET split_done = (:split_done = 'yes') WHERE id = :epic_id
+      - return: {epic_id: ':epic_id'}
+
+  # Backlog와 Todo 사이만 손으로 옮긴다. Doing과 Done은 손으로 바꾸지 않는다
+  epic_move:
+    params: [epic, status]
+    steps:
+      - call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - call: need_epic
+        args: {id: ':epic_id'}
+      - fail: invalid
+        when: ":status IS NULL OR :status NOT IN ('backlog', 'todo')"
+        message: "'--status는 backlog 또는 todo입니다. Doing과 Done은 손으로 바꾸지 않습니다.'"
+      - fail: not_allowed
+        when: (SELECT status FROM epic WHERE id = :epic_id) NOT IN ('backlog', 'todo')
+        message: "(SELECT status FROM epic WHERE id = :epic_id) || '인 에픽은 옮기지 않습니다. Backlog와 Todo 사이만 옮깁니다.'"
+      - when: :status = 'backlog'
+        move: epic.status
+        from: [backlog, todo]
+        to: backlog
+        where: id = :epic_id
+      - when: :status = 'todo'
+        move: epic.status
+        from: [backlog, todo]
+        to: todo
+        where: id = :epic_id
+      - return: {epic_id: ':epic_id'}
+
+  # 열려 있는 에픽을 사용자가 닫는다
+  close_open_epic:
+    params: [epic_id, status]
+    steps:
+      - call: need_epic
+        args: {id: ':epic_id'}
+      - fail: not_allowed
+        when: (SELECT status FROM epic WHERE id = :epic_id) IN ('done', 'dropped')
+        message: "'에픽 e' || :epic_id || '은(는) 이미 닫혔습니다 (' || (SELECT status FROM epic WHERE id = :epic_id) || ').'"
+      - call: close_epic
+        args: {epic_id: ':epic_id', status: ':status'}
+
+  epic_done:
+    params: [epic]
+    steps:
+      - call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - call: close_open_epic
+        args: {epic_id: ':epic_id', status: "'done'"}
+      - return: {epic_id: ':epic_id'}
+
+  epic_drop:
+    params: [epic]
+    steps:
+      - call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - call: close_open_epic
+        args: {epic_id: ':epic_id', status: "'dropped'"}
+      - return: {epic_id: ':epic_id'}
+
+  # 삭제: task 하나(:task_id) 또는 에픽 :epic_id의 task 전부. 행과 세션 목록을 지우고 연결된 세션을 푼다.
+  # 삭제는 기록을 남기지 않는다. 남기면 이름 없는 곳을 가리키는 전환이 된다
+  remove_tasks:
+    params: [task_id, epic_id]
+    steps:
+      - call: unbind_tasks
+        args: {task_id: ':task_id', epic_id: ':epic_id', every: '1'}
+      - sql: DELETE FROM task_session WHERE task_id IN (SELECT id FROM task WHERE id = :task_id OR epic_id = :epic_id)
+      - sql: |
+          DELETE FROM switch WHERE from_task_id IN (SELECT id FROM task WHERE id = :task_id OR epic_id = :epic_id)
+            OR to_task_id IN (SELECT id FROM task WHERE id = :task_id OR epic_id = :epic_id)
+      - sql: |
+          UPDATE proposal SET adopted_ref = NULL
+          WHERE adopted_ref IN (SELECT 't' || id FROM task WHERE id = :task_id OR epic_id = :epic_id)
+      - sql: DELETE FROM task WHERE id = :task_id OR epic_id = :epic_id
+
+  epic_delete:
+    params: [epic]
+    steps:
+      - call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - call: need_epic
+        args: {id: ':epic_id'}
+      - call: remove_tasks
+        args: {task_id: 'NULL', epic_id: ':epic_id'}
+      - move: session.bound_by
+        to: null
+        where: epic_id = :epic_id AND place = 'unassigned' AND kind = 'user'
+      - move: session.place
+        from: [unassigned]
+        to: unbound
+        where: epic_id = :epic_id AND kind = 'user'
+        set: {epic_id: 'NULL'}
+      - sql: UPDATE session SET epic_id = NULL WHERE epic_id = :epic_id
+      - sql: DELETE FROM focus WHERE epic_id = :epic_id
+      - sql: DELETE FROM switch WHERE from_epic_id = :epic_id OR to_epic_id = :epic_id
+      # 이 에픽의 task 후보는 생각으로서는 남는다. 에픽만 떼어 제안함에 둔다
+      - sql: UPDATE proposal SET epic_id = NULL WHERE epic_id = :epic_id
+      - sql: UPDATE proposal SET adopted_ref = NULL WHERE adopted_ref = 'e' || :epic_id
+      - sql: DELETE FROM epic WHERE id = :epic_id
+
+  task_add:
+    params: [epic, title, next_step, next_why]
+    steps:
+      - call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - call: create_task
+        args: {epic_id: ':epic_id', title: ':title', next_step: ':next_step', next_why: ':next_why'}
+        as: t
+      - return: {id: ':t_id'}
+
+  # 준 필드만 고친다. 다른 에픽으로 옮겨도 상태와 연결은 그대로다. 세션과 FOCUS가 가리키는 에픽만 따라간다
+  task_edit:
+    params: [task, title, resume_when, epic, next_step, next_why]
+    steps:
+      - call: parse_id
+        args: {type: "'task'", value: ':task'}
+        as: task
+      - call: need_task
+        args: {id: ':task_id'}
+      - let:
+          cur_next: SELECT next_step FROM task WHERE id = :task_id
+      - when: :title IS NOT NULL
+        call: text
+        args: {field: "'title'", value: ':title', required: '1', label: "'task 제목'"}
+        as: t
+      - when: :resume_when IS NOT NULL
+        call: text
+        args: {field: "'resume_when'", value: ':resume_when', required: '0', label: "'다시 올 계기'"}
+        as: rw
+      - when: :epic IS NOT NULL
+        call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - when: :epic_id IS NOT NULL
+        call: need_epic
+        args: {id: ':epic_id'}
+      - fail: not_allowed
+        when: :epic_id IS NOT NULL AND (SELECT status FROM epic WHERE id = :epic_id) IN ('done', 'dropped')
+        message: "'닫힌 에픽으로는 옮기지 않습니다.'"
+      - let:
+          moving: :epic_id IS NOT NULL AND :epic_id <> (SELECT epic_id FROM task WHERE id = :task_id)
+          pos: SELECT COALESCE(MAX(pos), 0) + 1 FROM task WHERE epic_id = :epic_id
+      - when: :moving
+        sql: UPDATE session SET epic_id = :epic_id WHERE task_id = :task_id
+      - when: :moving
+        sql: UPDATE focus SET epic_id = :epic_id WHERE task_id = :task_id
+      # 세션이 연결된 task가 옮겨 오면 그 에픽은 착수한 것이다
+      - when: :moving AND EXISTS (SELECT 1 FROM session WHERE task_id = :task_id AND place = 'task')
+        move: epic.status
+        from: [backlog, todo]
+        to: doing
+        where: id = :epic_id
+      - when: :moving
+        sql: UPDATE task SET epic_id = :epic_id, pos = :pos WHERE id = :task_id
+      - when: :title IS NOT NULL
+        sql: UPDATE task SET title = :t_v WHERE id = :task_id
+      - when: :resume_when IS NOT NULL
+        sql: UPDATE task SET resume_when = :rw_v WHERE id = :task_id
+      - when: :next_step IS NOT NULL OR :next_why IS NOT NULL
+        call: set_next
+        args: {task_id: ':task_id', next_step: 'COALESCE(:next_step, :cur_next)', next_why: ':next_why'}
+      - return: {task_id: ':task_id'}
+
+  # 사용자가 task의 상태를 바꾼다. 하는 중과 하다 맒은 전환으로만 바뀐다.
+  # 이미 그 상태인 완료와 버림은 그대로 둔다(changed 0). "계속 내려놓는다"는 다시 내려놓아 오래 내려놓음을 다시 센다
+  task_set:
+    params: [task, state, resume_when, next_step, next_why]
+    steps:
+      - call: parse_id
+        args: {type: "'task'", value: ':task'}
+        as: task
+      - call: need_task
+        args: {id: ':task_id'}
+      - let:
+          cur: SELECT state FROM task WHERE id = :task_id
+          cur_next: SELECT next_step FROM task WHERE id = :task_id
+          epic_id: SELECT epic_id FROM task WHERE id = :task_id
+      - fail: invalid
+        when: :state IN ('now', 'open')
+        message: "'하는 중과 하다 맒은 전환으로만 바뀝니다.'"
+      - fail: invalid
+        when: ":state IS NULL OR :state NOT IN ('done', 'drop', 'park', 'todo')"
+        message: "'--state는 done, drop, park, todo 중 하나입니다.'"
+      - fail: not_allowed
+        when: :state = 'done' AND :cur = 'drop'
+        message: "'버린 task는 완료로 바꾸지 않습니다. 먼저 되살립니다(--state todo).'"
+      - fail: not_allowed
+        when: :state = 'park' AND :cur = 'todo'
+        message: "'시작 전인 task는 손댄 적이 없으므로 내려놓지 않습니다.'"
+      - fail: not_allowed
+        when: :state = 'park' AND :cur = 'done'
+        message: "'완료한 task는 내려놓지 않습니다.'"
+      - fail: not_allowed
+        when: :state = 'park' AND :cur = 'drop'
+        message: "'버린 task는 내려놓지 않습니다.'"
+      - fail: not_allowed
+        when: :state = 'drop' AND :cur = 'done'
+        message: "'끝난 일은 버리지 않습니다.'"
+      - fail: not_allowed
+        when: :state = 'todo' AND :cur IN ('todo', 'now', 'open', 'park')
+        message: "'되살림은 버린 task만 됩니다.'"
+      - fail: not_allowed
+        when: :state = 'todo' AND :cur = 'done'
+        message: "'완료한 task는 되살리지 않습니다. 다시 여는 것은 세션 연결로 합니다.'"
+      - let:
+          keep: :state = :cur AND :state IN ('done', 'drop')
+      - when: :state = 'park'
+        call: text
+        args: {field: "'resume_when'", value: ':resume_when', required: '1', label: "'다시 올 계기(--resume-when)'"}
+        as: rw
+      - fail: not_allowed
+        when: :state = 'todo' AND (SELECT status FROM epic WHERE id = :epic_id) IN ('done', 'dropped')
+        message: "'닫힌 에픽의 task는 되살리지 않습니다. 열린 에픽으로 옮긴 뒤(task edit --epic) 되살립니다.'"
+      - when: :next_step IS NOT NULL OR :next_why IS NOT NULL
+        call: set_next
+        args: {task_id: ':task_id', next_step: 'COALESCE(:next_step, :cur_next)', next_why: ':next_why'}
+
+      - when: :state = 'done'
+        move: task.state
+        from: [todo, now, open, park]
+        to: done
+        where: id = :task_id
+        set: {closed_at: ':now'}
+      - when: :state = 'drop'
+        move: task.state
+        from: [todo, now, open, park]
+        to: drop
+        where: id = :task_id
+        set: {closed_at: ':now'}
+      - when: :state = 'park'
+        move: task.state
+        from: [now, open, park]
+        to: park
+        where: id = :task_id
+        set: {resume_when: ':rw_v', parked_at: ':now', left_at: 'NULL'}
+      - when: :state = 'todo'
+        move: task.state
+        from: [drop]
+        to: todo
+        where: id = :task_id
+        set: {closed_at: 'NULL', left_at: 'NULL', parked_at: 'NULL'}
+      # 끝내거나 내려놓으면 연결을 푼다. 남겨 두면 그 세션의 다음 입력이 그 task를 말없이 다시 연다
+      - when: :state IN ('done', 'drop', 'park') AND NOT :keep
+        call: unbind_tasks
+        args: {task_id: ':task_id', epic_id: 'NULL', every: '0'}
+      - return:
+          task_id: :task_id
+          changed: NOT :keep
+          epic_id: :epic_id
+          epic_last: :epic_id IN (SELECT id FROM epic_all_closed)
+
+  task_delete:
+    params: [task]
+    steps:
+      - call: parse_id
+        args: {type: "'task'", value: ':task'}
+        as: task
+      - call: need_task
+        args: {id: ':task_id'}
+      - call: remove_tasks
+        args: {task_id: ':task_id', epic_id: 'NULL'}
+
+  need_pending_proposal:
+    params: [id]
+    steps:
+      - call: need_proposal
+        args: {id: ':id'}
+      - fail: not_allowed
+        when: (SELECT state FROM proposal WHERE id = :id) <> 'pending'
+        message: "'제안 r' || :id || '은(는) 이미 결정되었습니다 (' || (SELECT state FROM proposal WHERE id = :id) || ').'"
+
+  # 제안을 낸 세션이 아직 그 자리(보드 밖, 또는 같은 에픽의 task 미정)에 있으면 채택한 task에 연결한다.
+  # 그 세션이 있는 곳에 이름이 붙은 것이므로 전환은 기록하지 않는다
+  bind_proposer:
+    params: [proposal_id, task_id]
+    steps:
+      - let:
+          sid: SELECT session_id FROM proposal WHERE id = :proposal_id
+          source: SELECT source FROM proposal WHERE id = :proposal_id
+          r_epic: SELECT epic_id FROM proposal WHERE id = :proposal_id
+          t_epic: SELECT epic_id FROM task WHERE id = :task_id
+          t_state: SELECT state FROM task WHERE id = :task_id
+      - let:
+          still: |
+            EXISTS (SELECT 1 FROM session s WHERE s.id = :sid AND s.kind = 'user' AND s.place = :source
+              AND (:source = 'off_board' OR (:source = 'unassigned' AND s.epic_id IS :r_epic)))
+          here: |
+            EXISTS (SELECT 1 FROM focus f JOIN session s ON s.id = :sid WHERE f.id = 1 AND f.session_id = s.id AND f.kind = s.place)
+      - when: NOT :still
+        return: {sid: 'NULL', focus: '0'}
+      - move: session.place
+        from: [off_board, unassigned]
+        to: task
+        where: id = :sid
+        set: {epic_id: ':t_epic', task_id: ':task_id', bind_from_state: ':t_state'}
+      - move: session.bound_by
+        to: user
+        where: id = :sid
+      # 사용자가 지금 그 세션에 있다. 다음 입력이 같은 곳으로 판정되도록 FOCUS와 task를 도착한 상태로 맞춘다
+      - when: :here
+        move: focus.kind
+        to: task
+        where: id = 1
+        set: {epic_id: ':t_epic', task_id: ':task_id'}
+      - when: :here
+        move: task.state
+        to: now
+        where: id = :task_id
+        set: {left_at: 'NULL', parked_at: 'NULL', closed_at: 'NULL'}
+      - when: :here
+        move: epic.status
+        from: [backlog, todo, done, dropped]
+        to: doing
+        where: id = :t_epic
+        set: {closed_at: 'NULL'}
+      - when: :here
+        call: touch_task_session
+        args: {task_id: ':task_id', session_id: ':sid'}
+      - return: {sid: ':sid', focus: ':here'}
+
+  # 편집용 채택. 있는 task에 넣거나(:into_id), 에픽과 첫 task로 만들거나(:as = epic), 에픽의 task로 만든다(:as = task)
+  proposal_adopt:
+    params: [proposal, into, as, project, title, done_when, purpose, task_title, epic]
+    steps:
+      - call: parse_id
+        args: {type: "'proposal'", value: ':proposal'}
+        as: proposal
+      - call: need_pending_proposal
+        args: {id: ':proposal_id'}
+      - let:
+          text: SELECT text FROM proposal WHERE id = :proposal_id
+          r_epic: SELECT epic_id FROM proposal WHERE id = :proposal_id
+          mode: "CASE WHEN :into IS NOT NULL THEN 'into' WHEN :as IN ('epic', 'task') THEN :as END"
+
+      - when: :mode = 'into'
+        call: parse_id
+        args: {type: "'task'", value: ':into'}
+        as: into
+      - when: :mode = 'into'
+        call: need_task
+        args: {id: ':into_id'}
+      - fail: not_allowed
+        when: :mode = 'into' AND (SELECT state FROM task WHERE id = :into_id) = 'drop'
+        message: "'버린 task에는 넣지 않습니다.'"
+
+      - when: :mode = 'epic'
+        call: create_epic
+        args: {project: ':project', title: 'COALESCE(:title, :text)', done_when: ':done_when', purpose: ':purpose', status: 'NULL'}
+        as: e
+      - when: :mode = 'epic'
+        call: unarchive
+        args: {project_id: ':e_project_id'}
+      - when: :mode = 'epic'
+        call: create_task
+        args: {epic_id: ':e_id', title: 'COALESCE(:task_title, :title, :text)', next_step: 'NULL', next_why: 'NULL'}
+        as: t1
+
+      - when: :mode = 'task' AND :epic IS NOT NULL
+        call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: epic
+      - let:
+          to_epic: COALESCE(:epic_id, :r_epic)
+      - fail: invalid
+        when: :mode = 'task' AND COALESCE(:to_epic, 0) = 0
+        message: "'어느 에픽의 task인지 --epic으로 알려 주십시오.'"
+      - when: :mode = 'task'
+        call: create_task
+        args: {epic_id: ':to_epic', title: 'COALESCE(:title, :text)', next_step: 'NULL', next_why: 'NULL'}
+        as: t2
+
+      - fail: invalid
+        when: :mode IS NULL
+        message: "'--as epic, --as task, --into 가운데 하나가 필요합니다.'"
+
+      - let:
+          task_id: COALESCE(:into_id, :t1_id, :t2_id)
+      - call: bind_proposer
+        args: {proposal_id: ':proposal_id', task_id: ':task_id'}
+        as: bp
+      - move: proposal.state
+        from: [pending]
+        to: adopted
+        where: id = :proposal_id
+        set: {adopted_ref: "CASE WHEN :mode = 'epic' THEN 'e' || :e_id ELSE 't' || :task_id END", closed_at: ':now'}
+      - return:
+          proposal_id: :proposal_id
+          task_id: :task_id
+          epic_id: :e_id
+          bound_sid: :bp_sid
+          bound_focus: :bp_focus
+
+  # 제안을 덤프로 보낸다. 끝이 없는 생각이라 덤프 항목이 된다
+  proposal_dump:
+    params: [proposal]
+    steps:
+      - call: parse_id
+        args: {type: "'proposal'", value: ':proposal'}
+        as: proposal
+      - call: need_pending_proposal
+        args: {id: ':proposal_id'}
+      - sql: INSERT INTO dump_item (text, created_at) VALUES ((SELECT text FROM proposal WHERE id = :proposal_id), :now)
+      - let:
+          dump_id: last_insert_rowid()
+      - move: proposal.state
+        from: [pending]
+        to: dumped
+        where: id = :proposal_id
+        set: {adopted_ref: 'NULL', closed_at: ':now'}
+      - return: {proposal_id: ':proposal_id', dump_id: ':dump_id'}
+
+  proposal_drop:
+    params: [proposal]
+    steps:
+      - call: parse_id
+        args: {type: "'proposal'", value: ':proposal'}
+        as: proposal
+      - call: need_pending_proposal
+        args: {id: ':proposal_id'}
+      - move: proposal.state
+        from: [pending]
+        to: dropped
+        where: id = :proposal_id
+        set: {adopted_ref: 'NULL', closed_at: ':now'}
+      - return: {proposal_id: ':proposal_id'}
+
+  # 덤프 항목 하나를 넣는다
+  dump_add:
+    params: [text]
+    steps:
+      - call: text
+        args: {field: "'text'", value: ':text', required: '0', label: "'덤프 항목'"}
+        as: t
+      - sql: INSERT INTO dump_item (text, created_at) VALUES (:t_v, :now)
+      - return: {id: last_insert_rowid(), text: ':t_v'}
+
+  need_dump:
+    params: [id]
+    steps:
+      - fail: not_found
+        when: NOT EXISTS (SELECT 1 FROM dump_item WHERE id = :id)
+        message: "'덤프 항목 d' || :id || '이(가) 없습니다.'"
+
+  dump_remove:
+    params: [dump]
+    steps:
+      - call: parse_id
+        args: {type: "'dump'", value: ':dump'}
+        as: dump
+      - call: need_dump
+        args: {id: ':dump_id'}
+      - sql: DELETE FROM dump_item WHERE id = :dump_id
+      - return: {dump_id: ':dump_id'}
+
+  # 덤프 항목은 끝이 없는 일이라 그대로 남고, 떼어 낸 끝이 있는 일 하나만 제안함에 간다
+  dump_propose:
+    params: [dump, text]
+    steps:
+      - call: parse_id
+        args: {type: "'dump'", value: ':dump'}
+        as: dump
+      - call: need_dump
+        args: {id: ':dump_id'}
+      - call: text
+        args: {field: "'text'", value: ':text', required: '1', label: "'끝이 있는 일 한 줄'"}
+        as: t
+      - sql: INSERT INTO proposal (text, kind, source, created_at) VALUES (:t_v, 'epic', 'dump', :now)
+      - return: {id: last_insert_rowid()}
+
+  # 설정 값을 바꾼다. 글자 값인 설정(요약에 쓰는 model 이름, 보드 화면의 theme)과 0 이상의 수인 설정이 있다.
+  # theme은 schema에 첫 값의 행이 없다. 처음 정할 때 행을 만든다
+  # :num은 :raw를 수로 읽은 값(수가 아니면 NULL), :num_text는 그 수를 적을 글이다
+  settings_set:
+    params: [key, raw, num, num_text]
+    steps:
+      - fail: invalid
+        when: :key IS NULL OR (:key <> 'theme' AND NOT EXISTS (SELECT 1 FROM settings WHERE key = :key))
+        message: "'없는 설정입니다: ' || COALESCE(:key, '(빈 값)') || '. 있는 것: ' || (SELECT group_concat(key, ', ') FROM (SELECT key FROM settings UNION SELECT 'theme' ORDER BY key))"
+      - let:
+          is_text: :key IN ('summary_model')
+          v: trim(COALESCE(:raw, ''), (SELECT chars FROM blank))
+      - fail: invalid
+        when: :key = 'theme' AND :v NOT IN ('dark', 'light', 'terminal', 'auto')
+        message: "'theme은 dark, light, terminal, auto 가운데 하나입니다.'"
+      - when: :key = 'theme'
+        sql: INSERT INTO settings (key, value) VALUES (:key, :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value
+      - when: :key = 'theme'
+        return: {is_text: '1', value: ':v'}
+      - fail: invalid
+        when: :is_text AND (length(:v) NOT BETWEEN 1 AND 40 OR :v GLOB '*[^A-Za-z0-9._-]*')
+        message: ":key || '은(는) model 이름입니다 (예: haiku, opus).'"
+      - when: :is_text
+        sql: UPDATE settings SET value = :v WHERE key = :key
+      - when: :is_text
+        return: {is_text: '1', value: ':v'}
+      - fail: invalid
+        when: :num IS NULL OR :num < 0
+        message: "'설정 값은 0 이상의 수입니다.'"
+      - sql: UPDATE settings SET value = :num_text WHERE key = :key
+      - return: {is_text: '0', value: ':num'}
+
+  # ---- Claude Code와의 연결이 부르는 것 ----
+
+  # /clear는 session id를 바꾼다. 같은 탭에서 이어 일하는 것이므로 이전 세션(:prev_id)의 자리를 새 세션(:sid)으로 옮긴다
+  session_continue:
+    params: [sid, prev_id]
+    steps:
+      - fail: invalid
+        when: COALESCE(:sid, '') = '' OR COALESCE(:prev_id, '') = ''
+        message: "'session_id와 previous_session_id가 필요합니다.'"
+      - when: :prev_id = :sid OR NOT EXISTS (SELECT 1 FROM session WHERE id = :prev_id)
+        return: {continued: '0'}
+      - let:
+          task_id: SELECT task_id FROM session WHERE id = :prev_id
+      - when: EXISTS (SELECT 1 FROM session WHERE id = :sid)
+        enum: [session.kind, session.place, session.bound_by]     # 이전 세션의 값을 그대로 옮긴다
+        sql: |
+          UPDATE session SET (kind, parent_session_id, place, epic_id, task_id, bound_by, last_input_at) =
+            (SELECT p.kind, p.parent_session_id, p.place, p.epic_id, p.task_id, p.bound_by, COALESCE(session.last_input_at, p.last_input_at)
+             FROM session p WHERE p.id = :prev_id)
+          WHERE id = :sid
+      - when: NOT EXISTS (SELECT 1 FROM session WHERE id = :sid)
+        sql: |
+          INSERT INTO session (id, host, kind, parent_session_id, place, epic_id, task_id, bound_by, last_input_at, created_at)
+          SELECT :sid, p.host, p.kind, p.parent_session_id, p.place, p.epic_id, p.task_id, p.bound_by, p.last_input_at, :now
+          FROM session p WHERE p.id = :prev_id
+      - move: session.bound_by
+        to: null
+        where: id = :prev_id
+      - move: session.place
+        to: unbound
+        where: id = :prev_id
+        set: {epic_id: 'NULL', task_id: 'NULL', responding: '0'}
+      - sql: UPDATE focus SET session_id = :sid WHERE id = 1 AND session_id = :prev_id
+      - when: :task_id IS NOT NULL
+        call: touch_task_session
+        args: {task_id: ':task_id', session_id: ':sid'}
+      - return: {continued: '1'}
+
+  # 하다 만 채 떠난 task의 다음 행동을 요약 process가 적는다. 사용자가 이미 돌아왔거나 더 새 기록이 있으면 적지 않는다.
+  # 견줄 세션은 :sid, 주지 않았으면 그 task를 이 머신에서 마지막으로 작업한 사용자 세션이다
+  task_autonext:
+    params: [task, sid, next_step, next_why]
+    steps:
+      - call: parse_id
+        args: {type: "'task'", value: ':task'}
+        as: task
+      - call: need_task
+        args: {id: ':task_id'}
+      - when: (SELECT state FROM task WHERE id = :task_id) <> 'open'
+        return: {updated: '0', task_id: ':task_id'}
+      - let:
+          s: |
+            CASE WHEN COALESCE(:sid, '') <> '' THEN (SELECT id FROM session WHERE id = :sid)
+                 ELSE (SELECT s.id FROM task_session ts JOIN session s ON s.id = ts.session_id
+                       WHERE ts.task_id = :task_id AND s.kind = 'user' AND s.host = (SELECT host FROM env)
+                       ORDER BY ts.last_at DESC LIMIT 1) END
+          updated_at: SELECT next_updated_at FROM task WHERE id = :task_id
+      - let:
+          # 그 세션에서 일이 있었는데 다음 행동이 그보다 오래되었는가
+          stale: |
+            COALESCE(:updated_at, '') = ''
+              OR COALESCE((SELECT last_response_at FROM session WHERE id = :s), '') > :updated_at
+      - when: :s IS NOT NULL AND NOT :stale
+        return: {updated: '0', task_id: ':task_id'}
+      - call: set_next
+        args: {task_id: ':task_id', next_step: ':next_step', next_why: ':next_why'}
+      - return: {updated: '1', task_id: ':task_id'}
+
+  # ---- 저장소 ----
+
+  # 쓰기 op 하나가 끝날 때마다 판 번호를 올린다. 화면이 이것을 보고 다시 읽는다
+  bump_rev:
+    params: []
+    steps:
+      - sql: UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'rev'

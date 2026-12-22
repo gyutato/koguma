@@ -41,6 +41,12 @@ export async function main(argv: string[]): Promise<void> {
     process.exit(0);
   }
   if (first === 'watch') return watch();
+  if (first === 'spec') {
+    const r = (await import('./spec/check.ts')).cli((await import('./spec/load.ts')).loadSpec(), argv.slice(1));
+    console.log(r.text);
+    process.exitCode = r.ok ? 0 : 1;
+    return;
+  }
   try {
     // 보드 화면(ink). hook과 다른 명령의 경로가 ink와 React를 load하지 않도록 여기서만 dynamic import한다
     if (first === 'board') {
@@ -55,7 +61,7 @@ export async function main(argv: string[]): Promise<void> {
     }
     const reg = await ops();
     if (!first || first === 'help' || first === '--help') {
-      console.log('koguma: ' + Object.keys(reg).sort().join(', ') + ', hook session-start|prompt|stop|interrupt|session-end|summarize, watch, board');
+      console.log('koguma: ' + Object.keys(reg).sort().join(', ') + ', hook session-start|prompt|stop|interrupt|session-end|summarize, watch, board, spec');
       return;
     }
     let name, rest;

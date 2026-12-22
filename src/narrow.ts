@@ -3,9 +3,9 @@
 import type { SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import { isArrayBufferView } from 'node:util/types';
 import type {
-  BoundBy, DumpRow, EpicRow, EpicStatus, FocusRow, HookSessionRow, PlaceKind, ProjectRow, ProposalKind, ProposalRow,
+  BoundBy, DumpRow, EpicRow, EpicStatus, ErrorCode, FocusRow, HookSessionRow, PlaceKind, ProjectRow, ProposalKind, ProposalRow,
   ProposalSource, ProposalState, ReasonSource, SessionKind, SessionPlace, SessionRow, SwitchKind, SwitchRow, TaskRow, TaskState,
-  ThemeChoice,
+  ThemeChoice, Verdict,
 } from './types.ts';
 
 export type Row = Record<string, SQLOutputValue>;
@@ -22,6 +22,9 @@ export const REASON_SOURCES: readonly ReasonSource[] = ['inferred', 'asked', 'no
 export const PROPOSAL_KINDS: readonly ProposalKind[] = ['epic', 'task'];
 export const PROPOSAL_SOURCES: readonly ProposalSource[] = ['off_board', 'unassigned', 'found', 'dump', 'user'];
 export const PROPOSAL_STATES: readonly ProposalState[] = ['pending', 'adopted', 'dumped', 'dropped'];
+export const VERDICTS: readonly Verdict[] = ['skip', 'unbound', 'same', 'switch', 'return', 'start'];
+/** 명세의 fail이 낼 수 있는 오류 code */
+export const ERROR_CODES: readonly ErrorCode[] = ['not_found', 'invalid', 'too_long', 'not_bound', 'not_allowed', 'conflict'];
 /** 설정 theme의 값. 설정 op와 보드 화면이 함께 쓰므로 ink와 무관한 여기에 둔다 */
 export const THEME_CHOICES: readonly ThemeChoice[] = ['dark', 'light', 'terminal', 'auto'];
 
