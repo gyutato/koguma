@@ -2,8 +2,8 @@
 // local.* 와 summary.targets는 이 머신의 local.db를 쓰므로 local: true다.
 import type { DatabaseSync } from 'node:sqlite';
 import { KogumaError } from '../db.ts';
-import { fmtId, getSession, getTask, parseId, placeInfo, setNext, setting, touchTaskSession } from '../board.ts';
-import { hookSessionRow, maybe, sessionRow, sqlValues, taskRow, text, textOrNull } from '../narrow.ts';
+import { fmtId, getSession, getTask, given, idText, parseId, placeInfo, sessionId, setting, spec } from '../board.ts';
+import { hookSessionRow, maybe, num, sessionRow, sqlValues, taskRow, text, textOrNull } from '../narrow.ts';
 import type { Args, Ctx, LocalCtx, OpTable, SessionRow, TaskRow } from '../types.ts';
 import { taskInfo } from './read.ts';
 
@@ -45,23 +45,10 @@ export const ops = {
   'session.continue': {
     write: true,
     run(ctx: Ctx, args: Args) {
-      const { db } = ctx;
-      if (!args.session_id || !args.previous_session_id) throw new KogumaError('invalid', 'session_id와 previous_session_id가 필요합니다.');
-      const sid = String(args.session_id);
-      const prev = maybe(db.prepare('SELECT * FROM session WHERE id = ?').get(String(args.previous_session_id)), sessionRow);
-      if (!prev || prev.id === sid) return { ok: true, continued: false };
-      const row = [prev.kind, prev.parent_session_id, prev.place, prev.epic_id, prev.task_id, prev.bound_by, prev.last_input_at];
-      if (db.prepare('SELECT 1 FROM session WHERE id = ?').get(sid)) {
-        db.prepare(`UPDATE session SET kind = ?, parent_session_id = ?, place = ?, epic_id = ?, task_id = ?, bound_by = ?,
-          last_input_at = COALESCE(last_input_at, ?) WHERE id = ?`).run(...row, sid);
-      } else {
-        db.prepare(`INSERT INTO session (id, host, kind, parent_session_id, place, epic_id, task_id, bound_by, last_input_at, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(sid, prev.host, ...row, ctx.now);
-      }
-      db.prepare("UPDATE session SET place = 'unbound', epic_id = NULL, task_id = NULL, bound_by = NULL, responding = 0 WHERE id = ?").run(prev.id);
-      db.prepare('UPDATE focus SET session_id = ? WHERE id = 1 AND session_id = ?').run(sid, prev.id);
-      if (prev.task_id) touchTaskSession(ctx, prev.task_id, sid);
-      const s = getSession(db, sid);
+      const sid = sessionId(args.session_id);
+      const r = spec(ctx, 'session_continue', { sid, prev_id: sessionId(args.previous_session_id) });
+      if (!num(r, 'continued')) return { ok: true, continued: false };
+      const s = getSession(ctx.db, sid);
       return { ok: true, continued: true, session: { id: s.id, kind: s.kind, place: s.place, bound_by: s.bound_by } };
     },
   },
@@ -70,12 +57,10 @@ export const ops = {
   'task.autonext': {
     write: true,
     run(ctx: Ctx, args: Args) {
-      const { db } = ctx;
-      const t = getTask(db, parseId('task', args.task));
-      if (t.state !== 'open') return { updated: false, task: taskInfo(db, t) };
-      const s = args.session_id ? maybe(db.prepare('SELECT * FROM session WHERE id = ?').get(String(args.session_id)), sessionRow) : lastLocalSession(ctx, t.id);
-      if (s && !stale(t, s)) return { updated: false, task: taskInfo(db, t) };
-      return { updated: true, task: taskInfo(db, setNext(ctx, t.id, args.next_step, args.next_why)) };
+      const r = spec(ctx, 'task_autonext', {
+        task: idText(args.task), sid: sessionId(args.session_id), next_step: given(args.next_step), next_why: given(args.next_why),
+      });
+      return { updated: !!num(r, 'updated'), task: taskInfo(ctx.db, getTask(ctx.db, num(r, 'task_id'))) };
     },
   },
 

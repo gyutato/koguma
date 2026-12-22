@@ -5,6 +5,8 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { text } from './narrow.ts';
+import { run } from './spec/engine.ts';
+import { loadSpec } from './spec/load.ts';
 import type { ErrorCode } from './types.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -64,7 +66,7 @@ export function tx<T>(db: DatabaseSync, write: boolean, fn: () => T): T {
   db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const out = fn();
-    if (write) db.exec("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'rev'");
+    if (write) run(db, loadSpec(), 'bump_rev');
     db.exec('COMMIT');
     return out;
   } catch (e) {

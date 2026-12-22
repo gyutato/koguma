@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { KogumaError, host, now, openBoard, openLocal, tx } from './db.ts';
-import { leftTasks, settleLeft } from './board.ts';
+import { leftCount, settleLeft } from './board.ts';
 import type { Args, Ctx, OpDef } from './types.ts';
 import type { ops as claudeOps } from './ops/claude.ts';
 import type { ops as editOps } from './ops/edit.ts';
@@ -51,7 +51,7 @@ export async function call(op: string, args: Args = {}): Promise<unknown> {
   if (def.local) ctx.local = openLocal();
   // 일하는 중이라 남겨 둔 task 가운데 이제 멈춘 것을 하다 맒으로 바꾼다. 읽기 op(count, view)도 맞는 값을 내야 한다
   try {
-    if (leftTasks(ctx).length) tx(db, true, () => settleLeft(ctx));
+    if (leftCount(ctx)) tx(db, true, () => settleLeft(ctx));
   } catch {}
   return tx(db, !!def.write, () => def.run(ctx, args));
 }
