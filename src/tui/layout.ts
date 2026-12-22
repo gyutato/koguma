@@ -359,17 +359,15 @@ function taskRows(t: DoingTask, sole: boolean, iw: number, full: boolean): Row[]
 /** 에픽 열 하나의 줄들(열 폭 cw, 여백 포함). full이면 끝의 조건을 3줄까지 꺾고 task도 full로. */
 function epicColumn(e: DoingEpic, cw: number, full: boolean): Line[] {
   const iw = cw - 2;
-  const { done, total } = e.progress;
-  const split = e.split_done && done !== null;
+  const done = e.progress.done ?? 0, left = e.progress.total - done;
   const rows: Row[] = [
-    text1(iw, [sp(e.project, 'accent'), sp('  ', 'faint'), sp(e.title, 'strong')], [sp('  ', 'faint'), sp(split ? `${done}/${total}` : `task ${total}`, 'text')]),
+    text1(iw, [sp(e.project, 'accent'), sp('  ', 'faint'), sp(e.title, 'strong')]),
   ];
   const dk = '끝의 조건  ';
   if (e.done_when) wrap(e.done_when, iw - width(dk), full ? 3 : 1).forEach((l, i) => rows.push(text1(iw, [sp(i ? ' '.repeat(width(dk)) : dk, 'faint'), sp(l, 'faint')])));
-  if (!split) rows.push(text1(iw, [sp('쪼개는 중', 'warn'), sp('  진척은 다 쪼갠 뒤에', 'faint')]));
-  // 머리와 task 사이의 가는 선이 진척 막대를 겸한다(끝낸 몫만 굵은 선)
-  const f = split && total ? Math.round((done / total) * iw) : 0;
-  rows.push(R([cell(iw, [sp('━'.repeat(f), 'text'), sp('─'.repeat(iw - f), 'line')])]));
+  // 머리와 task 사이의 가는 선에 끝낸 수와 남은 수를 적는다. 분수나 막대로 보이지 않는다: 지금까지 나눈 task가 전부가 아닐 수 있어, 덜 나눌수록 높아 보인다
+  const count = e.tasks.length ? [sp('끝냄 ', 'faint'), sp(`${done}`, 'text'), sp('  남음 ', 'faint'), sp(`${left} `, 'text')] : [];
+  rows.push(R([cell(iw, [...count, sp('─'.repeat(Math.max(0, iw - count.reduce((n, s) => n + width(s.t), 0))), 'line')])]));
   const [only] = e.tasks;
   const sole = e.tasks.length === 1 && only !== undefined && tidy(only.title) === tidy(e.title);
   if (!e.tasks.length) rows.push(text1(iw, [sp('task가 없습니다', 'faint')]));

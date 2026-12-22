@@ -50,18 +50,18 @@ function typical(now: Date): View {
       next_step: '끊긴 센서의 배터리 전압 기록부터 본다', next_why: null, return: ret('garden', '8a1d0c55-2222-4b3c-8d4e-000000000002') },
   ];
   v.doing = [
-    { epic_id: 'e1', project: 'ledger', title: '월말 정산 자동화', done_when: '월말 대사가 사람 손 없이 끝난다', split_done: true, progress: { done: 1, total: 4 }, unassigned: 0,
+    { epic_id: 'e1', project: 'ledger', title: '월말 정산 자동화', done_when: '월말 대사가 사람 손 없이 끝난다', progress: { done: 1, total: 4 }, unassigned: 0,
       tasks: [T('t0', '지금 정산 흐름 파악', 'done'), T('t1', '정산 대사 쿼리 고치기', 'now', { next_step: '어긋난 세 건의 거래 id로 조인 조건을 다시 본다' }),
         T('t2', '대사 결과 알림 (메일 대신 채널로, 실패만 모아서)', 'todo'), T('t3', '월말 배치 시간 옮기기', 'todo')] },
-    { epic_id: 'e2', project: 'wiki', title: '팀 위키 다시 쓰기', done_when: '새로 온 사람이 위키만 보고 첫 주를 보낸다', split_done: false, progress: { done: null, total: 1 }, unassigned: 1,
+    { epic_id: 'e2', project: 'wiki', title: '팀 위키 다시 쓰기', done_when: '새로 온 사람이 위키만 보고 첫 주를 보낸다', progress: { done: 0, total: 1 }, unassigned: 1,
       tasks: [T('t4', '용어집 초안', 'open', { next_step: '자주 헷갈리는 용어 열 개를 골라 정의를 한 줄씩 적는다' })] },
-    { epic_id: 'e3', project: 'garden', title: '화분 센서', done_when: '물이 모자라면 알림이 온다', split_done: true, progress: { done: 0, total: 2 }, unassigned: 0,
+    { epic_id: 'e3', project: 'garden', title: '화분 센서', done_when: '물이 모자라면 알림이 온다', progress: { done: 0, total: 2 }, unassigned: 0,
       tasks: [T('t7', '물 주기 알림 설정', 'open', { next_step: '끊긴 센서의 배터리 전압 기록부터 본다' }),
         T('t8', '센서 자리 옮기기', 'park', { next_step: '햇빛 드는 시간 재기', resume_when: '알림이 되고 나면' })] },
   ];
   v.todo = [{ epic_id: 'e5', project: 'blog', title: '연말 회고 글', task_count: 3 }, { epic_id: 'e6', project: 'home', title: '책장 정리', task_count: 0 }];
   v.backlog = [{ epic_id: 'e7', project: 'homelab', title: '백업 디스크 바꾸기', task_count: 0 }];
-  v.done = [{ epic_id: 'e9', project: 'blog', title: '블로그 테마 바꾸기', progress: { done: 4, total: 4 }, closed_at: m(60 * 30) }];
+  v.done = [{ epic_id: 'e9', project: 'blog', title: '블로그 테마 바꾸기', progress: { done: null, total: 4 }, closed_at: m(60 * 30) }];
   v.proposals = [{ id: 'r1', text: '사진 정리 스크립트', kind: 'epic', source: 'off_board', epic: null, project: null, created_at: m(55) }];
   v.dump = [{ id: 'd1', text: '영수증 모으기' }, { id: 'd2', text: '자전거 바람 넣기' }, { id: 'd3', text: '타자 연습' }];
   v.parked = [{ task_id: 't8', project: 'garden', epic: '화분 센서', title: '센서 자리 옮기기', parked_at: m(60 * 5), stale: false, next_step: '햇빛 드는 시간 재기', resume_when: '알림이 되고 나면' }];
@@ -90,9 +90,8 @@ function many(now: Date): View {
       if (st === 'park') t.resume_when = '앞의 task가 끝나면';
       return t;
     });
-    const split = i % 2 === 0;
-    return { epic_id: `e${i + 1}`, project: p, title: `${p} 손보기 ${i + 1}`, done_when: '끝났다고 말할 조건 한 줄', split_done: split,
-      progress: { done: split ? tasks.filter((t) => t.state === 'done').length : null, total: 5 }, unassigned: i === 1 ? 2 : 0, tasks };
+    return { epic_id: `e${i + 1}`, project: p, title: `${p} 손보기 ${i + 1}`, done_when: '끝났다고 말할 조건 한 줄',
+      progress: { done: tasks.filter((t) => t.state === 'done').length, total: 5 }, unassigned: i === 1 ? 2 : 0, tasks };
   });
   const opens = v.doing.flatMap((e) => e.tasks.filter((t) => t.state === 'open').map((t) => ({ t, e }))).slice(0, 5);
   v.left_open = opens.map(({ t, e }, k): LeftOpenTask => ({

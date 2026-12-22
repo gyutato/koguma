@@ -20,7 +20,7 @@ async function work(id: string, opts: Args) {
 }
 
 /**
- * W1과 비슷한 보드: Doing 둘(하나는 다 쪼갬), Todo, Backlog, Done 하나씩, 버린 에픽 하나,
+ * W1과 비슷한 보드: Doing 둘, Todo, Backlog, Done 하나씩, 버린 에픽 하나,
  * 하다 만 task 둘, 내려놓은 task 둘(하나는 오래됨), 제안 둘(task 미정, 보드 밖), 덤프 하나, 전환 셋.
  */
 async function board() {
@@ -28,7 +28,6 @@ async function board() {
   const c = ctxOf(db);
   const ids = tx(db, true, () => {
     const e1 = B.createEpic(c, { project: 'rest-api', title: '코드베이스 개선', done_when: '구조 문서가 있다' });
-    db.prepare('UPDATE epic SET split_done = 1 WHERE id = ?').run(e1.id);
     const designed = B.createTask(c, { epic_id: e1.id, title: '설계 방향 정리' });
     db.prepare("UPDATE task SET state = 'done', closed_at = ? WHERE id = ?").run(c.now, designed.id);
     const t1 = B.createTask(c, { epic_id: e1.id, title: 'trace 추적', next_step: '요청 한 건의 경로를 끝까지 따라가기', next_why: '어디서 끊기는지 알아야 함' });
@@ -42,7 +41,6 @@ async function board() {
     const backlog = B.createEpic(c, { project: 'agent-vm', title: 'agent-vm 정리', done_when: '문서가 있다', status: 'backlog' });
     B.createTask(c, { epic_id: backlog.id, title: '현황 보기' });
     const fin = B.createEpic(c, { project: 'olivvy', title: '칸반 artifact', done_when: '게시' });
-    db.prepare('UPDATE epic SET split_done = 1 WHERE id = ?').run(fin.id);
     const pub = B.createTask(c, { epic_id: fin.id, title: '게시하기' });
     db.prepare("UPDATE task SET state = 'done', closed_at = ? WHERE id = ?").run(c.now, pub.id);
     B.closeEpic(c, fin.id, 'done');
@@ -108,21 +106,21 @@ test('view: 계약 6절의 필드 이름과 모양', async () => {
   assert.deepEqual(v.left_open[0]?.return, { host: 'mac', here: true, session_id: 'B', command: 'claude --resume B' });
   assert.deepEqual([v.left_open[1]?.epic, v.left_open[1]?.epic_id, v.left_open[1]?.next_why], ['코드베이스 개선', `e${ids.e1}`, '어디서 끊기는지 알아야 함']);
 
-  // doing: 다 쪼갠 에픽은 분수, 아니면 done이 null. 버린 task는 빠진다
+  // doing: 버린 task는 빠진다
   assert.deepEqual(v.doing.map((e) => e.epic_id), [`e${ids.e1}`, `e${ids.e2}`]);
   const [e1, e2] = v.doing;
-  assert.deepEqual(keys(e1), ['done_when', 'epic_id', 'progress', 'project', 'split_done', 'tasks', 'title', 'unassigned']);
-  assert.deepEqual([e1?.split_done, e1?.progress, e1?.unassigned], [true, { done: 1, total: 3 }, 1]);
+  assert.deepEqual(keys(e1), ['done_when', 'epic_id', 'progress', 'project', 'tasks', 'title', 'unassigned']);
+  assert.deepEqual([e1?.progress, e1?.unassigned], [{ done: 1, total: 3 }, 1]);
   assert.deepEqual(e1?.tasks.map((t) => [t.title, t.state]), [['설계 방향 정리', 'done'], ['trace 추적', 'open'], ['문서화', 'park']]);
   assert.deepEqual(keys(e1?.tasks[0]), ['next_step', 'next_why', 'resume_when', 'state', 'task_id', 'title']);
   assert.equal(e1?.tasks[2]?.resume_when, '구조 파악이 끝나면');
-  assert.deepEqual([e2?.split_done, e2?.progress, e2?.unassigned], [false, { done: null, total: 2 }, 0]);
+  assert.deepEqual([e2?.progress, e2?.unassigned], [{ done: 0, total: 2 }, 0]);
 
   assert.deepEqual(v.todo, [{ epic_id: `e${ids.todo}`, project: 'olivvy', title: '보드 2차', task_count: 0 }]);
   assert.deepEqual(v.backlog, [{ epic_id: `e${ids.backlog}`, project: 'agent-vm', title: 'agent-vm 정리', task_count: 1 }]);
   assert.equal(v.done.length, 1);
   assert.deepEqual(keys(v.done[0]), ['closed_at', 'epic_id', 'progress', 'project', 'title']);
-  assert.deepEqual([v.done[0]?.epic_id, v.done[0]?.progress], [`e${ids.fin}`, { done: 1, total: 1 }]);
+  assert.deepEqual([v.done[0]?.epic_id, v.done[0]?.progress], [`e${ids.fin}`, { done: null, total: 1 }]);
   assert.ok(![...v.doing, ...v.todo, ...v.backlog, ...v.done].some((e) => e.title === '버린 에픽'));
 
   assert.deepEqual(v.proposals.map((r) => [r.id, r.kind, r.source, r.epic, r.project]),
@@ -209,6 +207,6 @@ test('show: W1의 순서(최근 전환, 하다 만 task, Doing, Todo, Backlog, D
   assert.match(text, /PARK {2}t\d+ 문서화\n {12}다음: 목차부터 적기 \(계기: 구조 파악이 끝나면\)/);
   assert.match(text, /task 미정 1건/);
   assert.match(text, /돌아가기: cd '\/work\/rest api'\\''s' && claude --resume A/);
-  assert.match(text, /e\d+ {2}qua \/ 장기 task 추적기 {2}2 tasks/);
-  assert.match(text, /e\d+ {2}rest-api \/ 코드베이스 개선 {2}1\/3/);
+  assert.match(text, /e\d+ {2}qua \/ 장기 task 추적기 {2}끝냄 0, 남음 2/);
+  assert.match(text, /e\d+ {2}rest-api \/ 코드베이스 개선 {2}끝냄 1, 남음 2/);
 });

@@ -18,7 +18,6 @@ const dumpTables = (db: DatabaseSync): Record<string, Record<string, unknown>[]>
 /** 여러 상태가 섞인 보드. 전환 기록과 FOCUS는 board.js의 도착 처리로 만든다. */
 async function build(db: DatabaseSync) {
   const e = (await call('epic.add', { _: [], project: 'rest-api', title: '코드베이스 개선', done_when: '구조 문서가 있다', purpose: '새로 온 사람이 읽게' })).epic;
-  await call('epic.edit', { _: [e.epic_id], split_done: 'yes' });
   const t1 = (await call('task.add', { _: [], epic: e.epic_id, title: 'trace 추적', next: '요청 한 건 따라가기', why: '끊기는 곳' })).task;
   const t2 = (await call('task.add', { _: [], epic: e.epic_id, title: '정의 정리' })).task;
   const t3 = (await call('task.add', { _: [], epic: e.epic_id, title: '문서화' })).task;

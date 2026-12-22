@@ -432,7 +432,7 @@ test('task.done: epic_last, 연결이 풀려 다음 입력이 끝난 task를 다
   let r = await call('task.done', { session: 'A' });
   assert.equal(r.task.state, 'done');
   assert.equal(r.epic_last, false);
-  assert.equal(r.epic.progress.total, 2);
+  assert.deepEqual(r.epic.progress, { done: 1, total: 2 });
   assert.equal(sess(db, 'A')?.place, 'unbound');
   assert.equal(db.prepare('SELECT * FROM focus').get(), undefined);
   await assert.rejects(call('task.done', { session: 'A' }), { code: 'not_bound' });
@@ -447,6 +447,7 @@ test('task.done: epic_last, 연결이 풀려 다음 입력이 끝난 task를 다
 
   r = await call('task.done', { session: 'A' });
   assert.equal(r.epic_last, true);
+  assert.deepEqual(r.epic.progress, { done: 2, total: 2 });
   later(1);
   await prompt('A');                                      // "에픽도 끝났어"
   const d = await call('epic.done', { session: 'A' });

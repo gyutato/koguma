@@ -156,13 +156,13 @@ export interface LeftOpenTask {
   task_id: string; project: string; epic: string; epic_id: string; title: string;
   left_at: string | null; next_step: string | null; next_why: string | null; return: Return | null;
 }
-/** split_done이 false면 done은 null이고 total은 버리지 않은 task 수 */
+/** total은 버리지 않은 task 수. 끝낸 에픽의 목록에서는 done이 null이다. 분수로 보이지 않는다(덜 나눈 에픽일수록 높아 보인다) */
 export interface Progress { done: number | null; total: number }
 export interface DoingTask {
   task_id: string; title: string; state: TaskState; next_step: string | null; next_why: string | null; resume_when: string | null;
 }
 export interface DoingEpic {
-  epic_id: string; project: string; title: string; done_when: string; split_done: boolean;
+  epic_id: string; project: string; title: string; done_when: string;
   progress: Progress; unassigned: number; tasks: DoingTask[];
 }
 export interface FoldedEpic { epic_id: string; project: string; title: string; task_count: number }

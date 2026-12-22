@@ -2019,7 +2019,7 @@ known:
   - why: 자리만 있는 설정이다. 실제 보드의 행을 바꾸지 않으려고 둔다
     gaps: {setting: [debounce_min, lock_at]}
   - why: 에픽을 다 쪼갰다는 표시였다. 미리 표시하지 않고 끝에서 끝의 조건으로 확인하기로 해 더는 쓰지 않는다. schema를 바꾸지 않으려고 둔다
-    gaps: {never_written: [epic.split_done]}
+    gaps: {never_written: [epic.split_done], unread: [epic.split_done]}
   - why: schema의 첫 행으로만 정해진다
     gaps: {never_written: [meta.key]}
   - why: 쓰는 기능이 없는 자리이거나, 나중에 들여다볼 때를 위해 적어만 두는 기록이다. schema를 바꾸지 않으려고 둔다

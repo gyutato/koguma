@@ -22,20 +22,19 @@ function tasksOf(db: DatabaseSync, epicId: number): TaskRow[] {
   return db.prepare("SELECT * FROM task WHERE epic_id = ? AND state <> 'drop' ORDER BY pos, id").all(epicId).map(taskRow);
 }
 
-/** 다 쪼갠 에픽만 분수로 보인다(FR-19). 아니면 done은 null. */
-function progressOf(e: EpicRow, tasks: TaskRow[]): Progress {
-  return { done: e.split_done ? tasks.filter((t) => t.state === 'done').length : null, total: tasks.length };
+function progressOf(tasks: TaskRow[]): Progress {
+  return { done: tasks.filter((t) => t.state === 'done').length, total: tasks.length };
 }
 
 export interface EpicInfo {
   epic_id: string; project: string; title: string; done_when: string; status: EpicStatus;
-  split_done: boolean; progress: Progress; closed_at: string | null;
+  progress: Progress; closed_at: string | null;
 }
 export function epicInfo(db: DatabaseSync, epicId: number): EpicInfo {
   const e = epicWithProject(db.prepare(`${EPIC_SQL} WHERE e.id = ?`).get(epicId));
   return {
     epic_id: fmtId('epic', e.id), project: e.project, title: e.title, done_when: e.done_when, status: e.status,
-    split_done: !!e.split_done, progress: progressOf(e, tasksOf(db, e.id)), closed_at: e.closed_at,
+    progress: progressOf(tasksOf(db, e.id)), closed_at: e.closed_at,
   };
 }
 
@@ -133,8 +132,8 @@ export function buildView(ctx: Ctx): View {
 
   // 보관한 프로젝트의 에픽은 화면에서 뺀다. 보관은 닫힌 에픽만 남은 프로젝트에만 되므로 N과 어긋나지 않는다.
   const epics = db.prepare(`${EPIC_SQL} WHERE e.status <> 'dropped' AND p.archived_at IS NULL ORDER BY p.id, e.pos, e.id`).all().map(epicWithProject);
-  const sizes = new Map(db.prepare("SELECT epic_id, COUNT(*) total, SUM(state = 'done') done FROM task WHERE state <> 'drop' GROUP BY epic_id")
-    .all().map((r) => [num(r, 'epic_id'), { total: num(r, 'total'), done: num(r, 'done') }]));
+  const sizes = new Map(db.prepare("SELECT epic_id, COUNT(*) total FROM task WHERE state <> 'drop' GROUP BY epic_id")
+    .all().map((r) => [num(r, 'epic_id'), { total: num(r, 'total') }]));
   const unassigned = new Map(db.prepare("SELECT epic_id, COUNT(*) c FROM proposal WHERE state = 'pending' AND source = 'unassigned' GROUP BY epic_id")
     .all().map((r) => [numOrNull(r, 'epic_id'), num(r, 'c')]));
   const folded = (e: EpicWithProject): FoldedEpic => ({ epic_id: fmtId('epic', e.id), project: e.project, title: e.title, task_count: sizes.get(e.id)?.total ?? 0 });
@@ -142,8 +141,8 @@ export function buildView(ctx: Ctx): View {
   const doing = epics.filter((e) => e.status === 'doing').map((e): DoingEpic => {
     const tasks = tasksOf(db, e.id);
     return {
-      epic_id: fmtId('epic', e.id), project: e.project, title: e.title, done_when: e.done_when, split_done: !!e.split_done,
-      progress: progressOf(e, tasks), unassigned: unassigned.get(e.id) ?? 0,
+      epic_id: fmtId('epic', e.id), project: e.project, title: e.title, done_when: e.done_when,
+      progress: progressOf(tasks), unassigned: unassigned.get(e.id) ?? 0,
       tasks: tasks.map((t) => ({ task_id: fmtId('task', t.id), title: t.title, state: t.state, next_step: t.next_step, next_why: t.next_why, resume_when: t.resume_when })),
     };
   });
@@ -151,7 +150,7 @@ export function buildView(ctx: Ctx): View {
   const backlog = epics.filter((e) => e.status === 'backlog').map(folded);
   const done = epics.filter((e) => e.status === 'done').sort((a, b) => (b.closed_at ?? '').localeCompare(a.closed_at ?? '')).map((e): DoneEpic => ({
     epic_id: fmtId('epic', e.id), project: e.project, title: e.title,
-    progress: { done: e.split_done ? (sizes.get(e.id)?.done ?? 0) : null, total: sizes.get(e.id)?.total ?? 0 }, closed_at: e.closed_at,
+    progress: { done: null, total: sizes.get(e.id)?.total ?? 0 }, closed_at: e.closed_at,
   }));
 
   const proposals = db.prepare(`${PROPOSAL_SQL} WHERE r.state = 'pending' ORDER BY r.id`).all().map(proposalWithPlace).map((r): ProposalInfo => ({
@@ -231,8 +230,8 @@ function showText(v: View): string {
 
   out.push('', `Doing ${v.doing.length}`);
   for (const e of v.doing) {
-    const pr = e.progress.done == null ? `${e.progress.total} tasks` : `${e.progress.done}/${e.progress.total}`;
-    out.push(`  ${e.epic_id}  ${e.project} / ${e.title}  ${pr}`);
+    const done = e.progress.done ?? 0;
+    out.push(`  ${e.epic_id}  ${e.project} / ${e.title}  끝냄 ${done}, 남음 ${e.progress.total - done}`);
     for (const t of e.tasks) {
       out.push(`      ${LABEL[t.state] ?? t.state}  ${t.task_id} ${t.title}`);
       if (t.next_step && ['now', 'open', 'park'].includes(t.state)) {
@@ -249,8 +248,7 @@ function showText(v: View): string {
   }
   out.push('', `Done ${v.done.length}`);
   for (const e of v.done) {
-    const pr = e.progress.done == null ? `${e.progress.total} tasks` : `${e.progress.done}/${e.progress.total}`;
-    out.push(`  ${e.epic_id}  ${e.project} / ${e.title}  ${pr}`);
+    out.push(`  ${e.epic_id}  ${e.project} / ${e.title}  ${e.progress.total} tasks`);
   }
 
   out.push('', `제안함 ${v.counts.proposals} · 덤프 칸 ${v.counts.dump} · 내려놓은 task ${v.counts.parked}`);

@@ -130,15 +130,17 @@ test('배치(typical 120x40, rail): 제목 띠, 구역 머리 띠, 정리할 것
   assert.match(out, /^ {3}55m {2}사진 정리 스크립트 +에픽 제안/m);
   // DOING: 에픽 두 열(왼쪽 폭 79), 둘째 줄에 셋째 에픽이 왼쪽 폭을 다 쓴다, 줄 사이에 가는 선
   assert.match(out, /^ DOING {2}착수한 에픽 +03 │/m);
-  assert.match(out, /^ ledger {2}월말 정산 자동화 +1\/4 │ wiki {2}팀 위키 다시 쓰기 +task 1 │/m);
+  assert.match(out, /^ ledger {2}월말 정산 자동화 +│ wiki {2}팀 위키 다시 쓰기 +│/m);
   assert.match(out, /^ 끝의 조건 {2}월말 대사가/m);
-  assert.match(out, /^ ━+─+ │ 쪼개는 중 {2}진척은 다 쪼갠 뒤에/m);
-  assert.match(out, /^ NOW {3}정산 대사 쿼리 고치기 +│ OPEN {2}용어집 초안/m);
+  assert.match(out, /^ 끝냄 1 {2}남음 3 ─+ │ 끝냄 0 {2}남음 1 ─+ │/m);
+  assert.doesNotMatch(out, /━|쪼개는 중|1\/4/);
+  assert.match(out, /^ DONE {2}지금 정산 흐름 파악 +│ OPEN {2}용어집 초안/m);
+  assert.match(out, /^ NOW {3}정산 대사 쿼리 고치기/m);
   assert.match(out, /^ {7}→ 어긋난 세 건의 거래 id로/m);
   assert.match(out, /│ {7}다음 자주 헷갈리는/);
   assert.match(out, /│ \+ task 미정 1건/);
   assert.match(out, /^─+┴─+│$/m, '아래 줄에 에픽이 하나뿐이라 세로선 자리는 ┴');
-  assert.match(out, /^ garden {2}화분 센서 +0\/2 +│/m);
+  assert.match(out, /^ garden {2}화분 센서 +│/m);
   assert.match(out, /^ PARK {2}센서 자리 옮기기/m);
   assert.match(out, /^ {7}계기 알림이 되고 나면/m);
   // 접힌 표
@@ -250,7 +252,7 @@ function epics(n: number): View {
   const v = fixture('typical', NOW);
   const T = (task_id: string, title: string): DoingTask => ({ task_id, title, state: 'todo', next_step: null, next_why: null, resume_when: null });
   v.doing = Array.from({ length: n }, (_, i): DoingEpic => ({
-    epic_id: `e${i + 1}`, project: `p${i + 1}`, title: `에픽 ${i + 1}`, done_when: '끝', split_done: true, progress: { done: 0, total: 1 }, unassigned: 0,
+    epic_id: `e${i + 1}`, project: `p${i + 1}`, title: `에픽 ${i + 1}`, done_when: '끝', progress: { done: 0, total: 1 }, unassigned: 0,
     tasks: [T(`t${i + 1}`, `할 일 ${i + 1}`)],
   }));
   return v;
@@ -275,7 +277,8 @@ test('에픽 카드는 같은 가로 줄에 있는 것끼리 전체 폭을 똑�
   // 보드 폭 w(rail이면 TRAIL 앞까지)를 세로선으로 나눈 칸의 폭을 본다
   const widthsOf = (n: number, k: number, cols: number, rows: number, w = cols) => {
     const ls = lines(strip(draw(epics(n), cols, rows, dark)));
-    const l = leftCells(ls.find((x) => x.includes(`에픽 ${k} `))!, w).trimEnd();   // ink가 줄 끝의 빈칸을 자르기도 한다
+    const title = ls.findIndex((x) => new RegExp(`에픽 ${k}( |$)`).test(x));
+    const l = leftCells(ls.slice(title).find((x) => x.includes('끝냄'))!, w).trimEnd();   // 카드의 폭을 다 채우는 줄. ink가 줄 끝의 빈칸을 자르기도 한다
     assert.equal(widthOf(l), w - 1, '오른쪽 여백 한 칸 앞까지 쓴다');
     return `${l} `.split('│').map((c) => widthOf(c));
   };
@@ -329,7 +332,7 @@ test('폭별 열 수: 에픽은 왼쪽 폭 108 이상 3열, 70 이상 2열. rail
 test('에픽과 제목이 같은 하나뿐인 task는 제목을 생략하고 라벨 줄에 첫 메모를 붙인다. 메모가 없으면 라벨 옆에 제목', () => {
   const v = fixture('typical', NOW);
   const sole = (state: DoingTask['state'], next_step: string | null): DoingEpic => ({
-    epic_id: 'e1', project: 'solo', title: '혼자인 일', done_when: '끝', split_done: true, progress: { done: 0, total: 1 }, unassigned: 0,
+    epic_id: 'e1', project: 'solo', title: '혼자인 일', done_when: '끝', progress: { done: 0, total: 1 }, unassigned: 0,
     tasks: [{ task_id: 't1', title: '혼자인 일', state, next_step, next_why: null, resume_when: null }],
   });
   v.doing = [sole('now', '첫 걸음을 뗀다')];
@@ -380,7 +383,6 @@ test('dark: 띠는 바탕보다 조금 밝은 면, focus된 머리 띠와 고른
   role('DONE  지금', asRgb(p.faint), false, 4);
   role('지금 정산 흐름 파악', asRgb(p.faint));
   role('월말 정산 자동화', asRgb(p.strong), true);
-  role('쪼개는 중', asRgb(p.warn));
   role('사유 대기', asRgb(p.warn));
   role('끝의 조건', asRgb(p.faint));
   role('│', asRgb(p.line));
