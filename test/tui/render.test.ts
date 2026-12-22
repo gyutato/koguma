@@ -128,7 +128,7 @@ test('배치(typical 120x40, rail): 제목 띠, 구역 머리 띠, 정리할 것
   assert.equal(out.match(/↩ {5}cd/g)?.length, 1);
   assert.match(out, /^ PROPOSALS {2}제안 +01 │/m);
   assert.match(out, /^ {3}55m {2}사진 정리 스크립트 +에픽 제안/m);
-  // DOING: 에픽 두 열(왼쪽 폭 79), 둘째 줄에 셋째 에픽, 줄 사이에 가는 선
+  // DOING: 에픽 두 열(왼쪽 폭 79), 둘째 줄에 셋째 에픽이 왼쪽 폭을 다 쓴다, 줄 사이에 가는 선
   assert.match(out, /^ DOING {2}착수한 에픽 +03 │/m);
   assert.match(out, /^ ledger {2}월말 정산 자동화 +1\/4 │ wiki {2}팀 위키 다시 쓰기 +task 1 │/m);
   assert.match(out, /^ 끝의 조건 {2}월말 대사가/m);
@@ -144,7 +144,7 @@ test('배치(typical 120x40, rail): 제목 띠, 구역 머리 띠, 정리할 것
   // 접힌 표
   assert.match(out, /^ TODO {2}다음에 할 에픽 +02 │ BACKLOG {2}언젠가 할 에픽 +01 │/m);
   assert.match(out, /^ blog \/ 연말 회고 글 +3 tasks │ homelab \/ 백업 디스크 바꾸기 +0 tasks │/m);
-  assert.match(out, /^ DONE {2}끝낸 에픽 +01 +│/m);
+  assert.doesNotMatch(out, /끝낸 에픽|블로그 테마 바꾸기/, '끝낸 에픽은 보이지 않는다');
   // TRAIL: 시각 기호 도착지, 출발지는 앞 건의 도착지와 다를 때만, 사유는 두 줄까지, 사유 대기는 보드 밖이 아닌 전환에만
   assert.match(out, /│ 15:58 ⇄ ledger \/ 정산 대사 쿼리 고치기$/m);
   assert.match(out, /│ {9}“대사 실패 알림이 와서 먼저$/m);
@@ -173,9 +173,9 @@ test('높이 배분: 넓은 화면은 왼쪽이 접힌 채로 다 들어가면 r
   const kinds = (name: (typeof FIXTURES)[number], sizes: Array<[number, number]>) =>
     sizes.map(([c, r]) => { const p = placementOf(fixture(name, NOW), c, r); return `${c}x${r} ${p.kind} ${p.detail} ${p.air ? 'air' : '-'}`; });
   assert.deepEqual(kinds('typical', [[120, 40], [140, 45], [160, 50], [120, 30], [120, 24], [80, 40], [99, 40]]), [
-    '120x40 rail 0 -',     // 머리 띠 아래 빈 줄을 두면 2줄 모자라, 빼고 들어간다
-    '140x45 rail 0 air',
-    '160x50 rail 3 air',
+    '120x40 rail 0 air',
+    '140x45 rail 2 air',
+    '160x50 rail 2 air',
     '120x30 band 0 air',
     '120x24 band 0 -',
     '80x40 stem 0 air',
@@ -193,9 +193,9 @@ test('높이 배분: 넓은 화면은 왼쪽이 접힌 채로 다 들어가면 r
   assert.ok(rail);
   // 머리 아래 빈 줄은 펼침보다 먼저: 빈 줄을 둔 채 펼침 0이라도 들어가면 빈 줄을 두고, 그래도 안 들어갈 때만 빼고 펼침을 다시 고른다
   const at = (rows: number) => { const p = placementOf(fixture('typical', NOW), 140, rows); return `${p.kind} ${p.detail} ${p.air ? 'air' : '-'}`; };
-  assert.equal(at(43), 'rail 3 -');
-  assert.equal(at(44), 'rail 0 air');
-  assert.equal(at(47), 'rail 3 air');
+  assert.equal(at(38), 'rail 1 -');
+  assert.equal(at(39), 'rail 0 air');
+  assert.equal(at(42), 'rail 2 air');
   // rail이면 왼쪽(TRAIL 열 앞)은 잘리지 않는다
   for (const name of FIXTURES) for (const cols of [100, 120, 140, 160, 200]) for (const rows of HEIGHTS) {
     const v = fixture(name, NOW);
@@ -205,23 +205,20 @@ test('높이 배분: 넓은 화면은 왼쪽이 접힌 채로 다 들어가면 r
   }
 });
 
-test('펼침: 남는 줄은 정리할 것, 에픽의 메모, DONE 순으로 편다', () => {
+test('펼침: 남는 줄은 정리할 것, 에픽의 메모 순으로 편다', () => {
   // 펼침 0(typical 120x40): 고른 항목만 돌아갈 명령, 에픽의 끝의 조건은 한 줄(잘림)
   const d0 = strip(draw(fixture('typical', NOW), 120, 40, dark));
   assert.equal(d0.match(/↩ {5}cd/g)?.length, 1);
   assert.match(d0, /끝의 조건 {2}월말 대사가 사람 손 없이 …/);
-  // 펼침 1 이상(nasty 140x45는 1, typical 160x50은 3): 정리할 것의 모든 항목이 돌아갈 명령을 편다
+  // 펼침 1 이상(nasty 140x45는 1, typical 160x50은 2): 정리할 것의 모든 항목이 돌아갈 명령을 편다
   assert.equal(placementOf(fixture('nasty', NOW), 140, 45).detail, 1);
-  const d3 = strip(draw(fixture('typical', NOW), 160, 50, dark));
-  assert.equal(d3.match(/↩ {5}cd/g)?.length, 2);
+  const d2 = strip(draw(fixture('typical', NOW), 160, 50, dark));
+  assert.equal(d2.match(/↩ {5}cd/g)?.length, 2);
   // 펼침 2 이상: 끝의 조건과 task 메모를 꺾어 다 보인다
-  assert.match(d3, /끝의 조건 {2}월말 대사가 사람 손 +│/);
-  assert.match(d3, /^ {12}없이 끝난다/m);
-  assert.match(d3, /^ TODO {2}대사 결과 알림 \(메일 대신 +│/m);
-  assert.match(d3, /^ {7}채널로, 실패만 모아서\)/m);
-  // 펼침 3: DONE에 끝낸 때
-  assert.match(d3, /blog \/ 블로그 테마 바꾸기 +4\/4 {2}30h/);
-  assert.doesNotMatch(d0, /4\/4 {2}30h/);
+  assert.match(d2, /끝의 조건 {2}월말 대사가 사람 손 +│/);
+  assert.match(d2, /^ {12}없이 끝난다/m);
+  assert.match(d2, /^ TODO {2}대사 결과 알림 \(메일 대신 +│/m);
+  assert.match(d2, /^ {7}채널로, 실패만 모아서\)/m);
 });
 
 test('정리할 것의 높이는 가장 길게 펼쳐지는 항목 기준: 무엇을 골라도 아래 구역이 밀리지 않는다', () => {
@@ -260,7 +257,7 @@ function epics(n: number): View {
 }
 
 test('에픽은 자료 순서대로 줄 단위로 놓고, 가로 줄 사이에 세로선과 이어지는 가는 선을 둔다', () => {
-  for (const [n, rule] of [[4, /─┴─+┴─/], [5, /─┼─+┴─/], [6, /─┼─+┼─/]] as const) {
+  for (const [n, rule] of [[4, /^─+┴─+┴─+│/], [5, /^─+┴─+┬─+┴─+│/], [6, /^─+┼─+┼─+│/]] as const) {
     const ls = lines(strip(draw(epics(n), 160, 60, dark)));
     const first = ls.findIndex((l) => l.includes('에픽 1'));
     assert.match(ls[first]!, /에픽 1 .*│ p2 {2}에픽 2 .*│ p3 {2}에픽 3 /, `${n}개: 첫 줄은 1, 2, 3`);
@@ -268,9 +265,36 @@ test('에픽은 자료 순서대로 줄 단위로 놓고, 가로 줄 사이에 �
     assert.ok(second > first);
     assert.match(ls[second]!, /^ p4 {2}에픽 4 /, `${n}개: 넷째는 다음 줄 첫 열`);
     if (n >= 5) assert.match(ls[second]!, /│ p5 {2}에픽 5 /);
-    const between = ls.slice(first, second).filter((l) => /─[┼┴]─/.test(l));
+    const between = ls.slice(first, second).filter((l) => /─[┼┴┬]─/.test(l));
     assert.equal(between.length, 1, `${n}개: 줄 사이 선 하나`);
-    assert.match(between[0]!, rule, `${n}개: 아래 줄에 세로선이 있는 자리는 ┼, 없는 자리는 ┴`);
+    assert.match(between[0]!, rule, `${n}개: 세로선이 위에만 있으면 ┴, 아래에만 있으면 ┬, 둘 다면 ┼`);
+  }
+});
+
+test('에픽 카드는 같은 가로 줄에 있는 것끼리 전체 폭을 똑같이 나눠 쓴다', () => {
+  // 보드 폭 w(rail이면 TRAIL 앞까지)를 세로선으로 나눈 칸의 폭을 본다
+  const widthsOf = (n: number, k: number, cols: number, rows: number, w = cols) => {
+    const ls = lines(strip(draw(epics(n), cols, rows, dark)));
+    const l = leftCells(ls.find((x) => x.includes(`에픽 ${k} `))!, w).trimEnd();   // ink가 줄 끝의 빈칸을 자르기도 한다
+    assert.equal(widthOf(l), w - 1, '오른쪽 여백 한 칸 앞까지 쓴다');
+    return `${l} `.split('│').map((c) => widthOf(c));
+  };
+  assert.deepEqual(widthsOf(1, 1, 80, 40), [80]);
+  assert.deepEqual(widthsOf(2, 1, 80, 40), [39, 40]);
+  assert.deepEqual(widthsOf(3, 3, 80, 40), [80], '80칸은 한 줄에 둘: 셋째는 혼자 다 쓴다');
+  assert.equal(placementOf(epics(5), 200, 60).kind, 'rail');
+  assert.deepEqual(widthsOf(5, 1, 200, 60, 143), [47, 47, 47]);
+  assert.deepEqual(widthsOf(5, 4, 200, 60, 143), [71, 71]);
+});
+
+test('제안의 글은 구역의 폭을 다 쓰고 종류는 오른쪽 끝에 둔다', () => {
+  const v = fixture('typical', NOW);
+  v.proposals[0]!.text = '사진 정리 스크립트를 날짜와 장소로 묶고 겹친 사진은 따로 모아 한 번에 지우게';
+  for (const [c, r] of [[100, 60], [80, 40]] as const) {
+    const lw = c === 100 ? 59 : 80;
+    const l = lines(strip(draw(v, c, r, dark))).find((x) => x.includes('사진 정리 스크립트를 날'))!;
+    const left = leftCells(l, lw);
+    assert.match(left, c === 100 ? /…? {2}에픽 제안 $/ : /묶고 겹친.*…? {2}에픽 제안 ?$/, left);
   }
 });
 

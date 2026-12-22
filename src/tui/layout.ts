@@ -2,7 +2,7 @@
 // nchat과 kb 같은 ncurses식 화면: 상자 없이 구역을 한 줄짜리 머리 띠와 세로 가는 선(│)으로 나누고,
 // 맨 위는 제목 띠, 맨 아래는 도움말 띠다. 목록은 열이 맞는 표로 읽히게 하고, 색은 project 이름(accent)과 상태에만 쓴다.
 // 넓은 화면(100칸 이상)은 rail 배치를 먼저 해 본다: TRAIL이 오른쪽 전체 높이의 열이고, 왼쪽에 정리할 것, DOING, 접힌 표를 쌓는다.
-// 남는 줄은 접혀 있던 내용을 펴는 데 먼저 쓰고(펼침 1~3), 그래도 남으면 구역 사이에 두 줄까지 두고 나머지는 맨 아래 구역을
+// 남는 줄은 접혀 있던 내용을 펴는 데 먼저 쓰고(펼침 1, 2), 그래도 남으면 구역 사이에 두 줄까지 두고 나머지는 맨 아래 구역을
 // 도움말 띠까지 늘린다(세로선이 바닥까지 내려온다). 왼쪽이 접힌 채로 다 들어가지 않으면 band 배치로 돌아간다:
 // 정리할 것과 TRAIL이 위에 나란히, 보드가 그 아래 전체 폭이다.
 // 화면의 모든 줄을 고정 폭 칸(Cell)의 나열로 짠다. 칸 안의 글을 자르는 일은 ink가 한다(screen.tsx).
@@ -37,9 +37,9 @@ export type Screen =
   | { kind: 'small'; cols: number; rows: number; message: Line }
   | { kind: 'board'; cols: number; rows: number; lines: Line[] };
 
-/** 펼침 정도. 0: 접힘, 1: 정리할 것의 모든 항목을 폄, 2: 에픽의 끝의 조건과 메모를 다 보임, 3: DONE을 다 보이고 끝낸 때를 붙임 */
-export type Detail = 0 | 1 | 2 | 3;
-const DETAILS: readonly Detail[] = [3, 2, 1, 0];
+/** 펼침 정도. 0: 접힘, 1: 정리할 것의 모든 항목을 폄, 2: 에픽의 끝의 조건과 메모를 다 보임 */
+export type Detail = 0 | 1 | 2;
+const DETAILS: readonly Detail[] = [2, 1, 0];
 
 /**
  * layout이 고른 배치. kind는 rail(TRAIL이 오른쪽 전체 높이), band(정리할 것과 TRAIL이 위에 나란히), stem(좁은 화면의 왼쪽 줄기),
@@ -252,11 +252,14 @@ function cols3(iw: number): [number, number, number] {
   return [tw, pw, iw - tw - pw];
 }
 
-/** 항목의 첫 줄. ▶는 맨 앞 칸, 시간은 그 뒤 빈칸 다음에 오른쪽 맞춤(네 칸짜리 `방금`도 ▶와 붙지 않는다) */
+/** 항목 첫 줄의 맨 앞 열. ▶는 맨 앞 칸, 시간은 그 뒤 빈칸 다음에 오른쪽 맞춤(네 칸짜리 `방금`도 ▶와 붙지 않는다) */
+const markCell = (tw: number, selected: boolean, time: string): Cell =>
+  cell(tw, [sp(selected ? '▶ ' : '  ', 'strong'), sp(padStartCells(time, 3), 'faint')]);
+
 function itemHead(iw: number, selected: boolean, time: string, place: Span[], tail: Span[]): Line {
   const [tw, pw, nw] = cols3(iw);
   return [
-    cell(tw, [sp(selected ? '▶ ' : '  ', 'strong'), sp(padStartCells(time, 3), 'faint')]),
+    markCell(tw, selected, time),
     cell(pw, [sp(' ', 'text'), ...place], { right: [sp('  ', 'faint')] }),
     cell(nw, tail),
   ];
@@ -293,9 +296,11 @@ function staleRows(p: ParkedTask, now: Date, selected: boolean, focused: boolean
   return out;
 }
 
+/** 제안 한 줄. 다음 행동이 없으므로 글이 나머지 폭을 다 쓰고, 종류는 오른쪽 끝에 둔다. */
 function proposalRow(p: ProposalInfo, now: Date, selected: boolean, focused: boolean, iw: number): Row {
-  const hd = itemHead(iw, selected, ago(p.created_at, now), [sp(p.text, 'strong')], [sp(p.kind === 'task' ? 'task 제안' : '에픽 제안', 'faint')]);
-  return R(hd, selected && focused ? 'sel' : undefined);
+  const [tw] = cols3(iw);
+  const text = cell(iw - tw, [sp(' ', 'text'), sp(p.text, 'strong')], { right: [sp('  ', 'faint'), sp(p.kind === 'task' ? 'task 제안' : '에픽 제안', 'faint')] });
+  return R([markCell(tw, selected, ago(p.created_at, now)), text], selected && focused ? 'sel' : undefined);
 }
 
 /** 소제목: kb의 표 머리처럼 굵은 글 + 수. 아래 가는 선은 두지 않는다(띠 안의 소구역이라) */
@@ -373,96 +378,67 @@ function epicColumn(e: DoingEpic, cw: number, full: boolean): Line[] {
   return rows.map((r) => padRow(cw, r));
 }
 
-/** 가로 줄 사이의 경계: 열마다 가는 선. 세로선 자리는 아래 줄에도 세로선이 있으면 ┼, 없으면 ┴ */
-function rowRule(ws: number[], below: number, w: number): Line {
-  const line: Line = [];
-  ws.forEach((cw, k) => {
-    if (k) line.push(cell(1, [sp(k < below ? '┼' : '┴', 'line')]));
-    line.push(cell(cw, [], { fill: { ch: '─', role: 'line' } }));
-  });
-  if (lineW(line) < w) line.push(cell(w - lineW(line)));
-  return line;
+/** 가로 줄 사이의 경계: 가는 선. 위아래 줄은 열 수가 달라 세로선 자리도 다를 수 있다. 위에만 있으면 ┴, 아래에만 있으면 ┬, 둘 다면 ┼ */
+function rowRule(above: number[], below: number[], w: number): Line {
+  const seams = (ws: number[]) => { let x = -1; return new Set(ws.slice(0, -1).map((cw) => (x += cw + 1))); };
+  const up = seams(above), down = seams(below);
+  return [cell(w, [sp(Array.from({ length: w }, (_, x) => (up.has(x) ? (down.has(x) ? '┼' : '┴') : down.has(x) ? '┬' : '─')).join(''), 'line')])];
 }
 
-/** 에픽 열 수: 폭 108 이상 3열, 70 이상 2열 */
+/** 가로 줄 하나에 놓는 에픽 수의 상한: 폭 108 이상 3개, 70 이상 2개 */
 const epicColsOf = (w: number) => (w >= 108 ? 3 : w >= 70 ? 2 : 1);
 
 /**
- * 에픽을 자료 순서대로 줄 단위로 놓는다: 왼쪽에서 오른쪽, 다음 줄은 다시 첫 열부터. 자리는 에픽 수와 열 수로만 정해진다.
+ * 에픽을 자료 순서대로 줄 단위로 놓는다: 왼쪽에서 오른쪽, 다음 줄은 다시 첫 열부터.
+ * 가로 줄마다 거기 놓인 에픽끼리 전체 폭을 똑같이 나눠 쓴다(마지막 줄에 하나만 남으면 그 하나가 다 쓴다).
  * 가로 줄 사이에는 세로선과 이어지는 가는 선(rowRule)을 두어, 아래 줄 에픽이 위 에픽의 task처럼 읽히지 않게 한다.
  * firstRow는 첫 가로 줄이 끝나는 줄 번호.
  */
 function epicGrid(v: View, w: number, full: boolean): { lines: Line[]; firstRow: number } {
   const n = epicColsOf(w);
-  const ws = split(w, n, 1);
   const lines: Line[] = [];
   let firstRow = 0;
+  let above: number[] = [];
   for (let r = 0; r * n < v.doing.length; r++) {
     const row = v.doing.slice(r * n, r * n + n);
-    const rw = ws.slice(0, row.length);
-    if (r) lines.push(rowRule(ws, row.length, w));
+    const rw = split(w, row.length, 1);
+    if (r) lines.push(rowRule(above, rw, w));
+    above = rw;
     lines.push(...joinCols(row.map((e, k) => epicColumn(e, rw[k] ?? 0, full)), rw, w));
     if (r === 0) firstRow = lines.length;
   }
   return { lines, firstRow };
 }
 
-// ---- TODO, BACKLOG, DONE: 머리 띠 + 표 ----
+// ---- TODO, BACKLOG: 머리 띠 + 표 ----
 
-const DONE_SHOWN = 8;
-
-/** 접힌 표. roomy(rail)에서는 높이가 남으므로 열을 넓게 써서 제목이 잘리지 않게 한다. extra(펼침 3)면 DONE을 다 보이고 끝낸 때를 붙인다. */
-function foldGrid(v: View, w: number, now: Date, extra: boolean, roomy: boolean, air: Air): Line[] {
-  const n = w >= (roomy ? 120 : 96) ? 3 : w >= 64 ? 2 : 1;
-  const shown = extra ? v.done.length : DONE_SHOWN;
-  const ws = split(w, n, 1);
-  type Item = { left: Span[]; right: Span[]; extra?: Span[] };
-  const folded = (list: View['todo']): Item[] => list.map((e) => ({
-    left: [sp(e.project, 'accent'), sp(' / ', 'faint'), sp(e.title, 'text')],
-    right: [sp(`${e.task_count} tasks`, 'faint')],
-  }));
-  const done: Item[] = v.done.slice(0, shown).map((e) => {
-    const age = extra ? ago(e.closed_at, now) : '';
-    return {
-      left: [sp(e.project, 'accent'), sp(' / ', 'faint'), sp(e.title, 'faint')],
-      right: [sp(e.progress.done === null ? `${e.progress.total} tasks` : `${e.progress.done}/${e.progress.total}`, 'faint')],
-      ...(age ? { extra: [sp(`  ${age}`, 'faint')] } : {}),
-    };
-  });
-  if (v.done.length > shown) done.push({ left: [sp(`외 ${v.done.length - shown}개`, 'faint')], right: [] });
-  const specs: Array<{ en: string; ko: string; items: Item[]; n: number }> = [
-    { en: 'TODO', ko: '다음에 할 에픽', items: folded(v.todo), n: v.todo.length },
-    { en: 'BACKLOG', ko: '언젠가 할 에픽', items: folded(v.backlog), n: v.backlog.length },
-    { en: 'DONE', ko: '끝낸 에픽', items: done, n: v.done.length },
-  ];
-  const block = (s: (typeof specs)[number], cw: number): Line[] => {
+/** 접힌 표. 넓으면 둘이 폭을 나눠 쓰고, 좁으면 위아래로 놓는다. 끝낸 에픽은 보이지 않는다. */
+function foldGrid(v: View, w: number, air: Air): Line[] {
+  const block = (en: string, ko: string, list: View['todo'], cw: number): Line[] => {
     const iw = cw - 2;
-    // 곁 정보(extra)는 제목이 잘리지 않을 때만 붙인다
-    const right = (it: Item) => (it.extra && spansW(it.left) + spansW(it.right) + spansW(it.extra) + 2 <= iw ? [...it.right, ...it.extra] : it.right);
-    const rows = s.items.length ? s.items.map((it) => text1(iw, it.left, [sp('  ', 'faint'), ...right(it)])) : [text1(iw, [sp('없음', 'faint')])];
-    return [...head(cw, { en: s.en, ko: s.ko, n: s.n, focused: false }, air), ...rows.map((r) => padRow(cw, r))];
+    const rows = list.length
+      ? list.map((e) => text1(iw, [sp(e.project, 'accent'), sp(' / ', 'faint'), sp(e.title, 'text')], [sp('  ', 'faint'), sp(`${e.task_count} tasks`, 'faint')]))
+      : [text1(iw, [sp('없음', 'faint')])];
+    return [...head(cw, { en, ko, n: list.length, focused: false }, air), ...rows.map((r) => padRow(cw, r))];
   };
-  const lines: Line[] = [];
-  for (let r = 0; r * n < specs.length; r++) {
-    if (r) lines.push(blank(w));
-    const part = specs.slice(r * n, r * n + n);
-    const pw = ws.slice(0, part.length);
-    lines.push(...joinCols(part.map((s, k) => block(s, pw[k] ?? 0)), pw, w));
-  }
-  return lines;
+  const todo = (cw: number) => block('TODO', '다음에 할 에픽', v.todo, cw);
+  const backlog = (cw: number) => block('BACKLOG', '언젠가 할 에픽', v.backlog, cw);
+  if (w < 64) return [...todo(w), blank(w), ...backlog(w)];
+  const [a = 0, b = 0] = split(w, 2, 1);
+  return joinCols([todo(a), backlog(b)], [a, b], w);
 }
 
 /**
  * 보드 영역의 내용(DOING 머리 아래): 에픽, 빈 줄 foldGap개, 접힌 표.
  * minShow: 첫 가로 줄의 에픽 열과 접힌 표의 머리 두어 줄이 보이려면 필요한 줄 수.
  */
-function boardContent(v: View, w: number, now: Date, d: Detail, roomy: boolean, foldGap: number, air: Air): { lines: Line[]; minShow: number } {
+function boardContent(v: View, w: number, d: Detail, foldGap: number, air: Air): { lines: Line[]; minShow: number } {
   const lines: Line[] = [];
   let first: number;
   if (!v.doing.length) { lines.push([cell(w, [sp('  착수한 에픽이 없습니다', 'faint')])]); first = lines.length; }
   else { const g = epicGrid(v, w, d >= 2); lines.push(...g.lines); first = g.firstRow; }
   lines.push(...blanks(foldGap, w));
-  lines.push(...foldGrid(v, w, now, d >= 3, roomy, air));
+  lines.push(...foldGrid(v, w, air));
   return { lines, minShow: Math.min(lines.length, first + 1 + 3) };
 }
 
@@ -592,8 +568,8 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
       metrics.top.trail = r.top; metrics.max.trail = r.max; metrics.page.trail = r.page;
       return r.lines;
     };
-    const boardOf = (w: number, d: Detail, roomy: boolean, foldGap: number, air: Air) => boardContent(v, w, f.now, d, roomy, foldGap, air);
-    const board = boardOf(W, 0, false, 1, air0);
+    const boardOf = (w: number, d: Detail, foldGap: number, air: Air) => boardContent(v, w, d, foldGap, air);
+    const board = boardOf(W, 0, 1, air0);
     const boardRegion = (h: number, content: Line[], w: number, air: Air): Line[] => {
       const hd = head(w, { en: 'DOING', ko: '착수한 에픽', n: v.doing.length, focused: focus === 'board' }, air);
       const wh = Math.max(0, h - hd.length);
@@ -605,13 +581,13 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
     /**
      * rail: 왼쪽에 정리할 것, DOING, 접힌 표를 위에서 아래로 쌓고 오른쪽은 TRAIL 한 열이 전체 높이를 쓴다.
      * 왼쪽이 접힌 상태(펼침 0)로 다 들어갈 때만 쓴다. 그러면 왼쪽은 잘리지 않고 TRAIL은 band보다 길어진다.
-     * 남는 줄은 펼침 3, 2, 1 가운데 들어가는 가장 높은 것에 쓰고, 그래도 남으면 구역 사이와 맨 아래 구역에 쓴다.
+     * 남는 줄은 펼침 2, 1 가운데 들어가는 가장 높은 것에 쓰고, 그래도 남으면 구역 사이와 맨 아래 구역에 쓴다.
      * 머리 띠 아래 빈 줄(air.band)을 둔 채로 안 들어가면, 그 빈 줄과 구역 사이 빈 줄을 뺀 모양으로 한 번 더 해 본다.
      * LEFT OPEN과 TRAIL 머리 아래 빈 줄(air.top)은 남긴다.
      */
     const railBody = (): Line[] | null => {
       const tw = Math.min(56, Math.max(40, Math.round(W * 0.32))), lw = W - 1 - tw;
-      const need = (d: Detail, air: Air) => attnOf(lw, d >= 1, 0).full + gapOf(air) + headOf(air) + boardOf(lw, d, true, 1, air).lines.length;
+      const need = (d: Detail, air: Air) => attnOf(lw, d >= 1, 0).full + gapOf(air) + headOf(air) + boardOf(lw, d, 1, air).lines.length;
       const airs: Air[] = air0.band ? [air0, { ...air0, band: 0 }] : [air0];
       for (const air of airs) {
         const d = DETAILS.find((x) => need(x, air) <= H);
@@ -619,7 +595,7 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
         const gap = gapOf(air);
         const { g1, g2, rest } = breathe(Math.max(0, H - need(d, air)));
         const at = attnOf(lw, d >= 1, 0);
-        const content = boardOf(lw, d, true, 1 + g2, air).lines;
+        const content = boardOf(lw, d, 1 + g2, air).lines;
         const left = [...attnRegion(lw, at.full, at.a), ...blanks(gap + g1, lw), ...boardRegion(H - at.full - gap - g1, content, lw, air)];
         Object.assign(placement, { kind: 'rail', detail: d, spare: rest, air: air.band === 1 });
         return joinCols([left, trailRegion(tw, H, true)], [lw, tw], W);
@@ -651,7 +627,7 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
         const fit = (d: Detail) => {
           const a = attnOf(aw, d >= 1);
           const hb = Math.max(a.full, 7, trailNeed);
-          return { a, hb, need: hb + gap + headOf(air0) + boardOf(W, d, false, 1, air0).lines.length };
+          return { a, hb, need: hb + gap + headOf(air0) + boardOf(W, d, 1, air0).lines.length };
         };
         const fd = DETAILS.find((x) => fit(x).need <= H);
         if (fd !== undefined) {
@@ -661,7 +637,7 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
           body = [
             ...joinCols([attnRegion(aw, hb, a.a), trailRegion(tw, hb)], [aw, tw], W),
             ...blanks(gap + g1, W),
-            ...boardRegion(H - hb - gap - g1, boardOf(W, fd, false, 1 + g2, air0).lines, W, air0),
+            ...boardRegion(H - hb - gap - g1, boardOf(W, fd, 1 + g2, air0).lines, W, air0),
           ];
         } else {
           const hb0 = Math.max(topH + 3, Math.min(Math.max(band.full, 7), Math.max(H - gap - boardMin, Math.floor((H - gap) * 0.45))));
