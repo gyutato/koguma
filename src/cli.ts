@@ -42,7 +42,7 @@ export async function main(argv: string[]): Promise<void> {
   }
   if (first === 'watch') return watch();
   if (first === 'spec') {
-    const r = (await import('./spec/check.ts')).cli((await import('./spec/load.ts')).loadSpec(), argv.slice(1));
+    const r = await (await import('./spec/check.ts')).cli((await import('./spec/load.ts')).loadSpec(), await ops(), argv.slice(1));
     console.log(r.text);
     process.exitCode = r.ok ? 0 : 1;
     return;

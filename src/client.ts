@@ -5,6 +5,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { KogumaError, host, now, openBoard, openLocal, tx } from './db.ts';
 import { leftCount, settleLeft } from './board.ts';
+import { SpecError } from './spec/engine.ts';
+import type { Spec } from './spec/engine.ts';
+import { loadSpec } from './spec/load.ts';
 import type { Args, Ctx, OpDef } from './types.ts';
 import type { ops as claudeOps } from './ops/claude.ts';
 import type { ops as editOps } from './ops/edit.ts';
@@ -49,9 +52,25 @@ export async function call(op: string, args: Args = {}): Promise<unknown> {
   const db = openBoard();
   const ctx: Ctx = { db, now: now(), host: host() };
   if (def.local) ctx.local = openLocal();
+  return perform(loadSpec(), op, def, ctx, args);
+}
+
+/** op가 부를 수 있는 procedure를 명세의 runs로 묶은 문맥. 명세에 없는 op는 부르지 못한다. */
+export function opCtx(spec: Spec, op: string, ctx: Ctx): Ctx {
+  const runs = spec.ops?.[op]?.runs;
+  if (!runs) throw new SpecError(`명세의 ops에 없는 op입니다: ${op}`);
+  return { ...ctx, spec, runs };
+}
+
+/** op 하나와 그 앞뒤로 도는 것. op 밖에서 부르는 procedure는 명세의 flow에 run으로 적힌 것뿐이다. 검사(src/spec/sample.ts)도 이것을 쓴다. */
+export function perform(spec: Spec, op: string, def: OpDef, ctx: Ctx, args: Args): unknown {
+  const inner = opCtx(spec, op, ctx);
+  const outer: Ctx = { ...ctx, spec, runs: Object.values(spec.flows ?? {}).flat().flatMap((s) => s.run ?? []) };
   // 일하는 중이라 남겨 둔 task 가운데 이제 멈춘 것을 하다 맒으로 바꾼다. 읽기 op(count, view)도 맞는 값을 내야 한다
   try {
-    if (leftCount(ctx)) tx(db, true, () => settleLeft(ctx));
-  } catch {}
-  return tx(db, !!def.write, () => def.run(ctx, args));
+    if (leftCount(outer)) tx(ctx.db, true, () => settleLeft(outer), outer);
+  } catch (e) {
+    if (e instanceof SpecError) throw e;
+  }
+  return tx(ctx.db, !!def.write, () => def.run(inner, args), outer);
 }

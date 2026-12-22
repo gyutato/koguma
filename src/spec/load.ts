@@ -4,13 +4,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { entries, ERROR_CODES, getOpt, isArray, isIn } from '../narrow.ts';
-import type { Procedure, Spec, Step } from './engine.ts';
+import type { FlowStep, OpDecl, PortDecl, Procedure, Sample, Spec, Step, TriggerDecl } from './engine.ts';
 
 /** repo에서는 spec/, build한 것에서는 출력 폴더의 spec/ (scripts/build.sh가 복사한다) */
 export const SPEC_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'spec', 'koguma.yaml');
 const WORDS = ['let', 'sql', 'move', 'call', 'fail', 'return'] as const;
 const EXTRA: Record<(typeof WORDS)[number], string[]> = {
-  let: [], sql: ['enum'], move: ['from', 'to', 'where', 'set'], call: ['args', 'as'], fail: ['message'], return: [],
+  let: [], sql: ['enum', 'init'], move: ['from', 'to', 'where', 'set'], call: ['args', 'as'], fail: ['message'], return: [],
 };
 
 function bad(where: string, msg: string): never { throw new Error(`명세 오류 (${where}): ${msg}`); }
@@ -37,7 +37,7 @@ function step(at: string, s: unknown, names: string[]): Step {
   for (const [k, v] of entries(s)) {
     if (!allowed.includes(k)) bad(at, `모르는 key: ${k}`);
     switch (k) {
-      case 'let': case 'set': case 'args': case 'return': out[k] = dict(at, k, v); break;
+      case 'let': case 'init': case 'set': case 'args': case 'return': out[k] = dict(at, k, v); break;
       case 'enum': case 'from': out[k] = list(at, k, v); break;
       case 'when': case 'sql': case 'move': case 'where': case 'call': case 'as': case 'message': out[k] = str(at, k, v); break;
       case 'to': out.to = v === null ? null : str(at, k, v); break;
@@ -47,6 +47,61 @@ function step(at: string, s: unknown, names: string[]): Step {
   if (out.move !== undefined && (!/^\w+\.\w+$/.test(out.move) || out.to === undefined)) bad(at, 'move는 table.column과 to가 필요합니다');
   if (out.call !== undefined && !names.includes(out.call)) bad(at, `없는 procedure: ${out.call}`);
   return out;
+}
+
+/** at의 map을 읽는다. 모르는 key가 있으면 실패한다. */
+function fields(at: string, v: unknown, allowed: string[]): (key: string) => unknown {
+  if (typeof v !== 'object' || v === null || isArray(v)) return bad(at, '{이름: 값}이어야 합니다');
+  for (const [k] of entries(v)) if (!allowed.includes(k)) bad(at, `모르는 key: ${k}`);
+  return (key) => getOpt(v, key);
+}
+function each<T>(at: string, v: unknown, read: (at: string, x: unknown) => T): Record<string, T> {
+  return Object.fromEntries(entries(v ?? {}).map(([name, x]) => [name, read(`${at}.${name}`, x)]));
+}
+const optList = (at: string, key: string, v: unknown): string[] => (v === undefined ? [] : list(at, key, v));
+
+function opDecl(at: string, v: unknown): OpDecl {
+  const f = fields(at, v, ['runs', 'forms', 'outside']);
+  return { runs: list(at, 'runs', f('runs')), forms: list(at, 'forms', f('forms')), outside: f('outside') === true };
+}
+
+function portDecl(at: string, v: unknown): PortDecl {
+  const f = fields(at, v, ['in', 'out', 'adapter', 'text']);
+  const out: PortDecl = { in: list(at, 'in', f('in')), out: list(at, 'out', f('out')), adapter: str(at, 'adapter', f('adapter')) };
+  if (f('text') !== undefined) {
+    const t = fields(`${at}.text`, f('text'), ['of', 'export', 'with']), args = t('with') ?? [{}];
+    out.text = { of: str(at, 'text.of', t('of')), export: str(at, 'text.export', t('export')), with: isArray(args) ? args : bad(at, 'text.with는 목록이어야 합니다') };
+  }
+  return out;
+}
+
+function triggerDecl(at: string, v: unknown): TriggerDecl {
+  const f = fields(at, v, ['actor', 'entry', 'direct']);
+  return { actor: str(at, 'actor', f('actor')), entry: optList(at, 'entry', f('entry')), direct: f('direct') === true };
+}
+
+const FLOW_WORDS = ['port', 'op', 'run', 'start', 'choice', 'condition'] as const;
+function flowStep(at: string, v: unknown): FlowStep {
+  const words = FLOW_WORDS.filter((w) => getOpt(v, w) !== undefined), word = words[0];
+  if (words.length !== 1 || word === undefined) return bad(at, `flow의 낱말은 하나여야 합니다 (${words.join(', ') || '없음'})`);
+  const f = fields(at, v, ['if', word, ...(word === 'choice' ? ['source', 'options'] : word === 'condition' ? ['seen_by'] : [])]);
+  const out: FlowStep = { [word]: str(at, word, f(word)) };
+  if (f('if') !== undefined) out.if = str(at, 'if', f('if'));
+  if (word === 'choice') Object.assign(out, { source: list(at, 'source', f('source')), options: list(at, 'options', f('options')) });
+  if (word === 'condition') out.seen_by = list(at, 'seen_by', f('seen_by'));
+  return out;
+}
+
+function sampleDecl(v: unknown): Sample {
+  const f = fields('sample', v, ['bindings', 'steps']), steps = f('steps');
+  if (!isArray(steps)) return bad('sample', 'steps는 목록이어야 합니다');
+  return {
+    bindings: each('sample.bindings', f('bindings'), (at, x) => (isArray(x) ? list(at, '값', x) : [str(at, '값', x)])),
+    steps: steps.map((s, i) => {
+      const at = `sample step ${i + 1}`, g = fields(at, s, ['after', 'op']);
+      return { after: Number(g('after') ?? 0), op: str(at, 'op', g('op')) };
+    }),
+  };
 }
 
 export function validate(raw: unknown): Spec {
@@ -61,7 +116,20 @@ export function validate(raw: unknown): Spec {
       steps: steps.map((s, i) => step(`${name} step ${i + 1}`, s, names)),
     };
   }
-  return { views: dict('views', 'views', getOpt(raw, 'views') ?? {}), procedures };
+  fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'flows', 'config', 'sample']);
+  const out: Spec = {
+    views: dict('views', 'views', getOpt(raw, 'views') ?? {}), procedures,
+    ops: each('ops', getOpt(raw, 'ops'), opDecl), ports: each('ports', getOpt(raw, 'ports'), portDecl),
+    triggers: each('triggers', getOpt(raw, 'triggers'), triggerDecl),
+    flows: each('flows', getOpt(raw, 'flows'), (at, v) => (isArray(v) ? v.map((s, i) => flowStep(`${at} step ${i + 1}`, s)) : bad(at, '목록이어야 합니다'))),
+  };
+  const config = getOpt(raw, 'config'), sample = getOpt(raw, 'sample');
+  if (config !== undefined) {
+    const f = fields('config', config, ['table', 'key', 'value']);
+    out.config = { table: str('config', 'table', f('table')), key: str('config', 'key', f('key')), value: str('config', 'value', f('value')) };
+  }
+  if (sample !== undefined) out.sample = sampleDecl(sample);
+  return out;
 }
 
 let loaded: Spec | null = null;

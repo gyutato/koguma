@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { text } from './narrow.ts';
 import { run } from './spec/engine.ts';
 import { loadSpec } from './spec/load.ts';
-import type { ErrorCode } from './types.ts';
+import type { Ctx, ErrorCode } from './types.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -46,13 +46,15 @@ export function openBoard(): DatabaseSync {
   return board;
 }
 
+export const LOCAL_SCHEMA = `CREATE TABLE IF NOT EXISTS session_local (
+    session_id TEXT PRIMARY KEY, cwd TEXT, transcript_path TEXT, updated_at TEXT)`;
+
 /** 이 머신에만 두는 것(cwd, transcript_path). 원본에도 export에도 넣지 않는다. */
 export function openLocal(): DatabaseSync {
   openBoard();
   if (local) return local;
   local = open(join(home(), 'local.db'));
-  local.exec(`CREATE TABLE IF NOT EXISTS session_local (
-    session_id TEXT PRIMARY KEY, cwd TEXT, transcript_path TEXT, updated_at TEXT)`);
+  local.exec(LOCAL_SCHEMA);
   return local;
 }
 
@@ -61,12 +63,12 @@ export function closeAll(): void {
   board = local = opened = null;
 }
 
-/** op 하나가 transaction 하나다. 쓰기였으면 rev를 올린다. */
-export function tx<T>(db: DatabaseSync, write: boolean, fn: () => T): T {
+/** op 하나가 transaction 하나다. 쓰기였으면 rev를 올린다. ctx는 rev를 올리는 procedure에 넘긴다. */
+export function tx<T>(db: DatabaseSync, write: boolean, fn: () => T, ctx: Partial<Ctx> = {}): T {
   db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const out = fn();
-    if (write) run(db, loadSpec(), 'bump_rev');
+    if (write) run(db, ctx.spec ?? loadSpec(), 'bump_rev', {}, ctx);
     db.exec('COMMIT');
     return out;
   } catch (e) {

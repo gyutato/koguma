@@ -9,17 +9,44 @@ import type { ErrorCode } from '../types.ts';
 export interface Step {
   when?: string;
   let?: Record<string, string>;
-  sql?: string; enum?: string[];
+  sql?: string; enum?: string[]; init?: Record<string, string>;
   move?: string; from?: string[]; to?: string | null; where?: string; set?: Record<string, string>;
   call?: string; args?: Record<string, string>; as?: string;
   fail?: ErrorCode; message?: string;
   return?: Record<string, string>;
 }
 export interface Procedure { params?: string[]; steps: Step[] }
-export interface Spec { views?: Record<string, string>; procedures?: Record<string, Procedure> }
+/** 부르는 쪽의 선언. 실행기는 읽지 않는다. 의미는 명세의 머리에 있다 */
+export interface OpDecl { runs: string[]; forms: string[]; outside: boolean }
+export interface PortDecl { in: string[]; out: string[]; adapter: string; text?: { of: string; export: string; with: unknown[] } }
+export interface TriggerDecl { actor: string; entry: string[]; direct: boolean }
+export interface FlowStep {
+  if?: string;
+  port?: string; op?: string; run?: string; start?: string;
+  choice?: string; source?: string[]; options?: string[];
+  condition?: string; seen_by?: string[];
+}
+export interface Sample { bindings: Record<string, string[]>; steps: { after: number; op: string }[] }
+export interface Spec {
+  views?: Record<string, string>; procedures?: Record<string, Procedure>;
+  ops?: Record<string, OpDecl>; ports?: Record<string, PortDecl>; triggers?: Record<string, TriggerDecl>; flows?: Record<string, FlowStep[]>;
+  config?: { table: string; key: string; value: string }; sample?: Sample;
+}
 
 /** 이름에 묶인 값과 돌려주는 값. */
 export type Values = Record<string, SQLOutputValue>;
+
+/** procedure를 부르는 쪽이 넘기는 것. */
+export interface Env {
+  now?: string; host?: string;
+  /** 있으면 여기 적힌 procedure만 부를 수 있다. 그 안에서 call로 이어지는 것은 묻지 않는다 */
+  runs?: readonly string[];
+  /** 검사용. procedure에 들어갈 때(step 0)와 step을 하기 직전에(when이 참일 때만) 부른다. val은 그 자리에서 식의 값을 낸다 */
+  trace?: (at: { proc: string; step: number; top: boolean }, val: (expr: string) => SQLOutputValue) => void;
+}
+
+/** 명세에 적히지 않은 것을 부르려 했다. 사용자의 잘못이 아니라 코드와 명세가 어긋난 것이다. */
+export class SpecError extends Error {}
 
 function norm(v: unknown): SQLOutputValue {
   if (v === undefined || v === null) return null;
@@ -54,13 +81,17 @@ export function moveSql(step: Step & { move: string }): string {
   return `UPDATE ${table} SET ${set.join(', ')}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`;
 }
 
+/** SQL 안의 :이름. 묶을 값을 고를 때와 묶이지 않은 이름을 찾을 때(check.ts) 같은 것을 쓴다. */
+export const names = (sql: string): string[] => [...sql.matchAll(/:([A-Za-z_]\w*)/g)].map(([, k = '']) => k);
+
 export const exprSql = (expr: string): string => `SELECT (${expr.trim()}) AS v`;
 
 /**
- * procedure 하나를 돌린다. env = { now, host }. transaction은 부른 쪽이 연다.
+ * procedure 하나를 돌린다. transaction은 부른 쪽이 연다.
  * 돌려주는 것: return step의 값들, return이 없으면 null.
  */
-export function run(db: DatabaseSync, spec: Spec, name: string, args: Record<string, unknown> = {}, env: { now?: string; host?: string } = {}): Values | null {
+export function run(db: DatabaseSync, spec: Spec, name: string, args: Record<string, unknown> = {}, env: Env = {}): Values | null {
+  if (env.runs && !env.runs.includes(name)) throw new SpecError(`명세의 runs에 없는 procedure를 불렀습니다: ${name}`);
   const cache = statements(db, spec);
   db.prepare('UPDATE env SET now = ?, host = ?').run(env.now ?? null, env.host ?? null);
   const stmt = (sql: string): StatementSync => {
@@ -68,7 +99,7 @@ export function run(db: DatabaseSync, spec: Spec, name: string, args: Record<str
     if (!s) { s = db.prepare(sql); s.setAllowUnknownNamedParameters(true); cache.set(sql, s); }
     return s;
   };
-  const proc = (n: string, given: Record<string, unknown>): Values | null => {
+  const proc = (n: string, given: Record<string, unknown>, top: boolean): Values | null => {
     const def = spec.procedures?.[n];
     if (!def) throw new Error(`명세에 없는 procedure: ${n}`);
     const p: Values = { now: env.now ?? null };
@@ -77,21 +108,23 @@ export function run(db: DatabaseSync, spec: Spec, name: string, args: Record<str
     // 정수는 INTEGER로 넘긴다. number 그대로 넘기면 REAL이 되어 글에 이어 붙일 때 '3.0'이 된다
     const sqlValue = (v: SQLOutputValue | undefined): SQLInputValue => (typeof v === 'number' && Number.isSafeInteger(v) ? BigInt(v) : v ?? null);
     const bind = (sql: string): Record<string, SQLInputValue> =>
-      Object.fromEntries([...sql.matchAll(/:([A-Za-z_]\w*)/g)].map(([, k = '']) => [k, sqlValue(p[k])]));
+      Object.fromEntries(names(sql).map((k) => [k, sqlValue(p[k])]));
     const val = (expr: string): SQLOutputValue => { const sql = exprSql(expr); return norm(stmt(sql).get(bind(sql))?.['v']); };
-    for (const s of def.steps) {
+    env.trace?.({ proc: n, step: 0, top }, val);
+    for (const [i, s] of def.steps.entries()) {
       if (s.when !== undefined && !val(s.when)) continue;
+      env.trace?.({ proc: n, step: i + 1, top }, val);
       if (s.fail) throw new KogumaError(s.fail, s.message === undefined ? s.fail : String(val(s.message)));
       if (s.let) Object.assign(p, mapValues(s.let, val));
       if (s.sql) stmt(s.sql).run(bind(s.sql));
       if (s.move) { const sql = moveSql({ ...s, move: s.move }); stmt(sql).run(bind(sql)); }
       if (s.call) {
-        const r = proc(s.call, mapValues(s.args ?? {}, val));
+        const r = proc(s.call, mapValues(s.args ?? {}, val), false);
         if (s.as && r) for (const [k, v] of Object.entries(r)) p[`${s.as}_${k}`] = v;
       }
       if (s.return) return mapValues(s.return, val);
     }
     return null;
   };
-  return proc(name, args);
+  return proc(name, args, true);
 }

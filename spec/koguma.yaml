@@ -2,7 +2,7 @@
 #
 # 틀 (실행기가 아는 것의 전부)
 #   procedure는 params와 steps를 가진다. steps는 위에서 아래로 한 번씩 돈다. 반복도 분기도 없다.
-#   값은 전부 scalar이고 이름으로 묶인다. SQL 안에서 :이름 으로 읽는다. 묶이지 않은 이름은 NULL이다.
+#   값은 전부 scalar이고 이름으로 묶인다. SQL 안에서 :이름 으로 읽는다. 묶이지 않은 이름은 NULL이다 (검사는 위반으로 본다).
 #   부르는 쪽이 넘긴 정수는 INTEGER, 그 밖의 수는 REAL, 글은 TEXT, 참과 거짓은 1과 0으로 묶인다.
 #   실행기가 미리 묶어 두는 이름은 params와 :now(현재 시각, UTC ISO 8601) 뿐이다.
 #   step의 낱말:
@@ -18,6 +18,31 @@
 #     return: {이름: <SQL 식>}  값을 돌려주고 멈춘다
 #   views는 TEMP VIEW로 만들어진다. 현재 시각은 한 행짜리 TEMP TABLE env(now, host)에서 읽는다.
 #   그 밖의 의미는 전부 SQLite의 것이다.
+#
+# INSERT가 정하는 enum 값
+#   sql: 이 enum column이 있는 table에 INSERT하면 init: {table.column: <SQL 식>}으로 그 table의 enum column마다 넣는 값을 적는다.
+#   실행에는 쓰이지 않는다. 전이 표와 도달 계산이 읽고, 검사가 표본(sample)을 돌려 실제로 들어간 값과 대조한다.
+#
+# 부르는 쪽 (실행기는 모른다. 검사와 simulator가 읽는다)
+#   명령 줄은 CLI에 치는 것과 같은 글이다: <묶음> <동작> <위치 인자> --옵션 값. <..>는 그때그때 달라지는 값, [..]는 있을 수도 없을 수도 있는 것이다.
+#   ops: 이름: {runs: [이 op가 직접 부르는 procedure 전부], forms: [부르는 꼴. op 이름을 뺀 명령 줄], outside: true(DB 밖의 파일을 읽고 쓰는 op. 검사가 표본에서 부르지 않는다)}
+#     여기 없는 op와 runs에 없는 procedure는 실행이 거절된다. forms를 다 불러 보면 runs의 procedure가 빠짐없이 나와야 한다.
+#   ports: SQL이 아닌 것. in(받는 값), out(돌려주는 값), adapter(실제 구현),
+#     text: {of: op, export: 함수, with: [둘째 인자]} 그 op의 결과를 글로 바꾸는 port다. 검사가 adapter의 함수를 불러 실제 글을 얻는다
+#   triggers: 일의 출발점의 닫힌 목록. actor(일으키는 쪽), entry(process의 진입: hook <이름>, CLI의 첫 낱말, 설치 script),
+#     direct: true는 사용자가 명령을 직접 친 것이다. 다른 출발점과 구분해 "계기가 직접 입력뿐인 것"을 계산한다
+#   flows: 출발점에서 일어나는 일. 위에서 아래로 일어난다. 단계의 낱말은 하나이고, if는 사람이 읽는 조건이다(검사는 참일 수도 거짓일 수도 있다고 본다)
+#     port: <이름>        SQL이 아닌 것을 부른다
+#     op: <명령 줄>       op를 부른다. '*'는 모든 op를 어떤 인자로든 부를 수 있다는 뜻이다
+#     run: <procedure>    op를 거치지 않고 procedure를 부른다
+#     start: <trigger>    다른 출발점을 일으킨다
+#     choice: <actor>     판단하는 쪽이 options(명령 줄, 또는 아무것도 하지 않는 none) 가운데 고른다. 명세는 무엇을 고를지 정하지 않는다
+#                         source는 그 선택지를 알려 주는 글이다: 파일, 글을 내는 port(text가 있는 것), 결과에 명령 줄이 들어 있는 op.
+#                         글에 나오는 명령과 options가 어긋나면 위반이다
+#     condition: <글>     시간이 지나는 것만으로 참이 되는 조건. seen_by는 그것을 알아차리는 op나 trigger다. 조건 스스로는 아무것도 부르지 않는다
+#   config: 설정 table과 그 key, value column
+#   sample: 검사가 메모리 DB에서 돌려 보는 표본. bindings는 <..>에 넣을 값(목록이면 하나씩 다 넣어 본다), steps는 {after: 지난 분, op: 명령 줄}.
+#     검사는 steps를 두 번 돌린다: 전부 한 번, 직접 입력이 아닌 출발점의 flow에 있는 명령 줄만 한 번. 뒤의 것에서 일어난 일만 닿는 것으로 센다
 
 views:
   # 일하는 중인 세션: 응답을 만드는 중이거나(마지막 입력에서 두 시간 안) 응답을 마친 지 wait_grace_min 안.
@@ -160,7 +185,8 @@ procedures:
       - call: text
         args: {field: "'purpose'", value: ':purpose', required: '0', label: "'purpose'"}
         as: pu
-      - sql: |
+      - init: {epic.status: ':st'}
+        sql: |
           INSERT INTO epic (project_id, title, done_when, purpose, status, pos, created_at)
           VALUES (:p_id, :t_v, :dw_v, :pu_v, :st, (SELECT COALESCE(MAX(pos), 0) + 1 FROM epic WHERE project_id = :p_id), :now)
       - return: {id: last_insert_rowid(), project_id: ':p_id'}
@@ -182,7 +208,8 @@ procedures:
       - call: text
         args: {field: "'next_why'", value: ':next_why', required: '0', label: "'이유'"}
         as: nw
-      - sql: |
+      - init: {task.state: "'todo'"}
+        sql: |
           INSERT INTO task (epic_id, title, pos, next_step, next_why, next_updated_at, created_at)
           VALUES (:epic_id, :t_v, (SELECT COALESCE(MAX(pos), 0) + 1 FROM task WHERE epic_id = :epic_id), :ns_v, :nw_v,
                   CASE WHEN :ns_v IS NOT NULL THEN :now END, :now)
@@ -376,6 +403,7 @@ procedures:
                  WHEN :has_focus AND NOT :same THEN 'switch' ELSE 'same' END
           record: :started OR (:has_focus AND NOT :same)
       - when: :record
+        init: {switch.kind: "CASE :verdict WHEN 'same' THEN 'switch' ELSE :verdict END", switch.reason_source: 'NULL'}
         sql: |
           INSERT INTO switch (at, kind, from_kind, from_epic_id, from_task_id, from_session_id, to_kind, to_epic_id, to_task_id, to_session_id)
           VALUES (:now, CASE :verdict WHEN 'same' THEN 'switch' ELSE :verdict END,
@@ -390,6 +418,7 @@ procedures:
           DELETE FROM switch WHERE id NOT IN (SELECT id FROM switch ORDER BY id DESC
             LIMIT COALESCE((SELECT CAST(value AS REAL) FROM settings WHERE key = 'trail_keep'), 50))
       - enum: [focus.kind]     # 도착한 세션의 place를 그대로 옮긴다
+        init: {focus.kind: ':place'}
         sql: |
           INSERT INTO focus (id, session_id, kind, epic_id, task_id, since)
           VALUES (1, :sid, :place, :epic_id, CASE WHEN :place = 'task' THEN :s_task END, :now)
@@ -422,6 +451,7 @@ procedures:
           s_host: COALESCE(NULLIF(:host, ''), (SELECT host FROM env))
       # 띄운 세션은 부모의 연결을 물려받는다. 부모를 모르면 kind만 표시한다
       - when: :is_new AND :spawned
+        init: {session.kind: "'spawned'", session.place: "COALESCE((SELECT place FROM session WHERE id = :parent_id), 'unbound')", session.bound_by: 'NULL'}
         sql: |
           INSERT INTO session (id, host, kind, parent_session_id, place, epic_id, task_id, created_at)
           SELECT :sid, :s_host, 'spawned', :parent_id, COALESCE(p.place, 'unbound'), p.epic_id, p.task_id, :now
@@ -430,6 +460,7 @@ procedures:
         call: touch_task_session
         args: {task_id: 'SELECT task_id FROM session WHERE id = :sid', session_id: ':sid'}
       - when: :is_new AND NOT COALESCE(:spawned, 0)
+        init: {session.kind: "'user'", session.place: "'unbound'", session.bound_by: 'NULL'}
         sql: INSERT INTO session (id, host, created_at) VALUES (:sid, :s_host, :now)
       - let:
           kind: SELECT kind FROM session WHERE id = :sid
@@ -590,6 +621,10 @@ procedures:
 
       # task 미정은 그 에픽의 task 후보를, 보드 밖은 에픽 후보를 제안함에 남긴다
       - when: :text IS NOT NULL
+        init:
+          proposal.kind: CASE WHEN :mode = 'epic' THEN 'task' ELSE 'epic' END
+          proposal.source: CASE WHEN :mode = 'epic' THEN 'unassigned' ELSE 'off_board' END
+          proposal.state: "'pending'"
         sql: |
           INSERT INTO proposal (text, kind, epic_id, source, session_id, created_at)
           VALUES (:text, CASE WHEN :mode = 'epic' THEN 'task' ELSE 'epic' END, CASE WHEN :mode = 'epic' THEN :epic_id END,
@@ -854,7 +889,8 @@ procedures:
       - fail: invalid
         when: :k = 'task' AND :epic_id IS NULL
         message: "'task 후보는 --epic으로 에픽을 알려 주십시오.'"
-      - sql: |
+      - init: {proposal.kind: ':k', proposal.source: "CASE WHEN :sid IS NOT NULL THEN 'found' ELSE 'user' END", proposal.state: "'pending'"}
+        sql: |
           INSERT INTO proposal (text, kind, epic_id, source, session_id, created_at)
           VALUES (:p_v, :k, CASE WHEN :k = 'task' THEN :epic_id END, CASE WHEN :sid IS NOT NULL THEN 'found' ELSE 'user' END, :sid, :now)
       - return: {id: last_insert_rowid()}
@@ -1439,7 +1475,8 @@ procedures:
       - call: text
         args: {field: "'text'", value: ':text', required: '1', label: "'끝이 있는 일 한 줄'"}
         as: t
-      - sql: INSERT INTO proposal (text, kind, source, created_at) VALUES (:t_v, 'epic', 'dump', :now)
+      - init: {proposal.kind: "'epic'", proposal.source: "'dump'", proposal.state: "'pending'"}
+        sql: INSERT INTO proposal (text, kind, source, created_at) VALUES (:t_v, 'epic', 'dump', :now)
       - return: {id: last_insert_rowid()}
 
   # 설정 값을 바꾼다. 글자 값인 설정(요약에 쓰는 model 이름, 보드 화면의 theme)과 0 이상의 수인 설정이 있다.
@@ -1495,6 +1532,10 @@ procedures:
              FROM session p WHERE p.id = :prev_id)
           WHERE id = :sid
       - when: NOT EXISTS (SELECT 1 FROM session WHERE id = :sid)
+        init:
+          session.kind: SELECT kind FROM session WHERE id = :prev_id
+          session.place: SELECT place FROM session WHERE id = :prev_id
+          session.bound_by: SELECT bound_by FROM session WHERE id = :prev_id
         sql: |
           INSERT INTO session (id, host, kind, parent_session_id, place, epic_id, task_id, bound_by, last_input_at, created_at)
           SELECT :sid, p.host, p.kind, p.parent_session_id, p.place, p.epic_id, p.task_id, p.bound_by, p.last_input_at, :now
@@ -1549,3 +1590,377 @@ procedures:
     params: []
     steps:
       - sql: UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'rev'
+
+# ---- 부르는 쪽 ----
+
+ops:
+  # hook과 요약 process가 부르는 것
+  hook.prompt: {runs: [hook_prompt], forms: ['--session-id <S> [--host <host>] [--spawned] [--parent-session-id <P>] [--sort]']}
+  hook.stop: {runs: [hook_stop], forms: ['--session-id <S>']}
+  session.continue: {runs: [session_continue], forms: ['--session-id <S> --previous-session-id <P>']}
+  task.autonext: {runs: [task_autonext], forms: ['--task <task> --next-step <글> [--session-id <S>] [--next-why <글>]']}
+  summary.targets: {runs: [], forms: ['[--task <task>]']}
+  local.session: {runs: [], forms: ['--session-id <S> [--cwd <폴더>] [--transcript-path <파일>]']}
+  local.hook: {runs: [], forms: ['--session-id <S> [--pid <pid>] [--spawned <0이나 1>] [--parent-session-id <P>] [--board-sent <0이나 1>] [--last-message <글>] [--end-reason <글>] [--summarized-for <시각>]']}
+  local.cleared: {runs: [], forms: ['--session-id <S> --pid <pid>']}
+
+  # 작업 세션이 부르는 것
+  session.bind:
+    runs: [session_bind]
+    forms:
+      - --session <S> --task <task> [--by <누가>]
+      - --session <S> --epic <epic> --propose <글> [--by <누가>]
+      - --session <S> --off-board --propose <글> [--by <누가>]
+      - --session <S> --unrelated
+      - --session <S> --tidy
+  switch.reason: {runs: [switch_reason], forms: ['<글> --session <S> [--source <어떻게>]', '--session <S> --source none']}
+  task.next: {runs: [task_next], forms: ['<글> --session <S> [--why <글>]']}
+  task.done: {runs: [task_done], forms: ['--session <S>']}
+  task.park: {runs: [task_park], forms: ['--session <S> --next <글> --resume-when <글> [--why <글>]']}
+  propose: {runs: [propose], forms: ['<글> [--session <S>] [--epic <epic>] [--kind <종류>]']}
+
+  # 세션이 부르는 꼴과 사용자가 부르는 꼴이 다른 procedure를 돌리는 것
+  epic.done: {runs: [epic_done, epic_done_session], forms: ['<epic>', '--session <S>']}
+  proposal.adopt:
+    runs: [proposal_adopt, proposal_adopt_session]
+    forms:
+      - <proposal> --as epic --project <project> --done-when <글> [--title <글>] [--task-title <글>] [--purpose <글>]
+      - <proposal> --as task [--epic <epic>] [--title <글>]
+      - <proposal> --into <task>
+      - <proposal> --session <S> [--project <project>] [--done-when <글>] [--title <글>] [--task-title <글>]
+
+  # 편집용
+  project.add: {runs: [project_add], forms: [<새 이름>]}
+  project.archive: {runs: [project_archive], forms: [<project>]}
+  epic.add: {runs: [epic_add], forms: ['--project <project> --title <글> --done-when <글> [--purpose <글>] [--status <칸>]']}
+  epic.edit: {runs: [epic_edit], forms: ['<epic> [--title <글>] [--done-when <글>] [--purpose <글>] [--project <project>] [--split-done yes]']}
+  epic.move: {runs: [epic_move], forms: ['<epic> --status <칸>']}
+  epic.drop: {runs: [epic_drop], forms: [<epic>]}
+  epic.delete: {runs: [epic_delete], forms: [<epic>]}
+  task.add: {runs: [task_add], forms: ['--epic <epic> --title <글> [--next <글>] [--why <글>]']}
+  task.edit: {runs: [task_edit], forms: ['<task> [--title <글>] [--resume-when <글>] [--epic <epic>] [--next <글>] [--why <글>]']}
+  task.set: {runs: [task_set], forms: ['<task> --state <상태> [--resume-when <글>] [--next <글>] [--why <글>]']}
+  task.delete: {runs: [task_delete], forms: [<task>]}
+  proposal.dump: {runs: [proposal_dump], forms: [<proposal>]}
+  proposal.drop: {runs: [proposal_drop], forms: [<proposal>]}
+  dump.add: {runs: [dump_add], forms: [<글>]}
+  dump.remove: {runs: [dump_remove], forms: [<dump>]}
+  dump.propose: {runs: [dump_propose], forms: ['<dump> <글>']}
+  settings.set: {runs: [settings_set], forms: ['<설정> <값>']}
+
+  # 읽기만 하는 것
+  view: {runs: [], forms: ['']}
+  show: {runs: [], forms: ['']}
+  trail: {runs: [], forms: ['[--limit <수>]']}
+  count: {runs: [], forms: ['']}
+  where: {runs: [], forms: [<task>]}
+  sort.queue: {runs: [], forms: ['']}
+  settings.get: {runs: [], forms: ['']}
+  seed.candidates: {runs: [], forms: ['[--root <폴더>] [--days <수>]'], outside: true}
+  init: {runs: [], forms: ['']}
+  export: {runs: [], forms: ['[<파일>]'], outside: true}
+  import: {runs: [], forms: [<파일>], outside: true}
+
+ports:
+  detect_spawn: {in: [env, process_table, claude_session_file], out: [spawned, parent_session_id], adapter: src/hook/main.ts}
+  typed_by_user: {in: [prompt], out: [typed, sort], adapter: src/hook/main.ts}
+  session_local: {in: [session_id, cwd, transcript_path], out: [cwd, transcript_path], adapter: src/ops/session.ts}
+  hook_session: {in: [session_id, pid, spawned, parent_session_id, board_sent, last_message, summarized_for, end_reason], out: [hook_session_row, previous_session_id], adapter: src/ops/claude.ts}
+  rules_text: {in: [session_id, command], out: [context], adapter: src/hook/render.ts}
+  render_context: {in: [verdict, board_sent], out: [context], adapter: src/hook/render.ts, text: {of: hook.prompt, export: renderPrompt, with: [{boardSent: false}, {boardSent: true}]}}
+  background_running: {in: [background_tasks], out: [running], adapter: src/hook/main.ts}
+  read_transcript: {in: [transcript_path], out: [last_message], adapter: src/hook/summarize.ts}
+  summarize_text: {in: [task, last_message, model], out: [next_step, next_why], adapter: src/hook/summarize.ts}
+  recent_transcripts: {in: [root, days], out: [candidates], adapter: src/ops/seed.ts}
+  board_file: {in: [file], out: [tables], adapter: src/ops/transfer.ts}
+  draw_board: {in: [view, theme, key], out: [screen, clipboard], adapter: src/tui/run.tsx}
+  board_rev: {in: [], out: [rev], adapter: src/db.ts}
+  open_store: {in: [KOGUMA_HOME], out: [board_db, local_db], adapter: src/db.ts}
+
+triggers:
+  every_op: {actor: system}
+  session_start: {actor: claude_code, entry: [hook session-start]}
+  session_clear: {actor: user, entry: [hook session-start]}
+  session_compact: {actor: claude_code, entry: [hook session-start]}
+  user_prompt: {actor: user, entry: [hook prompt]}
+  sort_prompt: {actor: user, entry: [hook prompt]}
+  injected_prompt: {actor: claude_code, entry: [hook prompt]}
+  response_end: {actor: claude_code, entry: [hook stop]}
+  interrupt: {actor: user, entry: [hook interrupt]}
+  session_end: {actor: user, entry: [hook session-end]}
+  summarize: {actor: system, entry: [hook summarize]}
+  time_passes: {actor: clock}
+  board_open: {actor: user, entry: [board]}
+  rev_watch: {actor: user, entry: [watch]}
+  spec_query: {actor: user, entry: [spec]}
+  install: {actor: user, entry: [scripts/install.sh]}
+  manual: {actor: user, entry: [op], direct: true}
+
+flows:
+  # op마다 앞뒤로 도는 것 (src/client.ts)
+  every_op:
+    - port: open_store
+    - run: left_count
+    - run: settle_left
+      if: left_count가 0이 아니다
+    - run: bump_rev
+      if: 쓰는 op이거나 settle_left를 돌렸다
+
+  # 세션이 새로 열리거나 이어서 열렸다(startup, resume)
+  session_start:
+    - op: local session --session-id <S> [--cwd <폴더>] [--transcript-path <파일>]
+    - port: session_local
+    - port: detect_spawn
+    - op: local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P>
+    - port: hook_session
+    - port: rules_text
+      if: 띄운 세션이 아니다
+  # /clear로 session id가 바뀌었다
+  session_clear:
+    - op: local session --session-id <S> [--cwd <폴더>] [--transcript-path <파일>]
+    - port: detect_spawn
+    - op: local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P>
+    - op: local cleared --session-id <S> --pid <pid>
+      if: 이 process의 pid를 안다
+    - op: session continue --session-id <S> --previous-session-id <P>
+      if: 방금 /clear로 끝난 세션이 있다
+    - port: rules_text
+      if: 띄운 세션이 아니다
+  # 문맥이 요약되었다. 보드 목록을 다시 실어야 하므로 board_sent를 내린다
+  session_compact:
+    - op: local session --session-id <S> [--cwd <폴더>] [--transcript-path <파일>]
+    - port: detect_spawn
+    - op: local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P> --board-sent 0
+    - port: rules_text
+      if: 띄운 세션이 아니다
+
+  # 사용자가 입력했다. 선택은 이 입력에 답하는 동안 agent가 한다(사용자에게 되물은 답은 다음 입력이다)
+  user_prompt:
+    - port: typed_by_user
+    - op: local hook --session-id <S>
+    - op: local session --session-id <S> [--cwd <폴더>] [--transcript-path <파일>]
+      if: SessionStart를 놓친 세션이다
+    - op: local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P>
+      if: SessionStart를 놓친 세션이다
+    - op: hook prompt --session-id <S> --host <host> [--spawned] [--parent-session-id <P>]
+    - port: render_context
+    - op: local hook --session-id <S> --board-sent 1
+      if: 보드 목록을 실었다
+    - choice: agent
+      if: 규칙을 받은 세션이다. 판정이 skip이면(띄운 세션, unrelated, tidy) 이 입력의 문맥은 없다
+      source: [plugin/rules/session.md, render_context]
+      options:
+        - session bind --session <S> --task <task> [--by asked]
+        - session bind --session <S> --epic <epic> --propose <글> [--by asked]
+        - session bind --session <S> --off-board --propose <글> [--by asked]
+        - session bind --session <S> --unrelated
+        - switch reason <글> --session <S>
+        - switch reason <글> --session <S> --source asked
+        - switch reason --session <S> --source none
+        - proposal adopt <proposal> --session <S> --done-when <글> --project <project>
+        - where <task>
+        - show
+        - task done --session <S>
+        - epic done --session <S>
+        - task park --session <S> --next <글> --why <글> --resume-when <글>
+        - none
+
+  # 사용자가 /koguma:sort를 입력했다. 정리 대화가 끝날 때까지의 선택이다
+  sort_prompt:
+    - port: typed_by_user
+    - op: local hook --session-id <S>
+    - op: local session --session-id <S> [--cwd <폴더>] [--transcript-path <파일>]
+      if: SessionStart를 놓친 세션이다
+    - op: local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P>
+      if: SessionStart를 놓친 세션이다
+    - op: hook prompt --session-id <S> --host <host> --sort [--spawned] [--parent-session-id <P>]
+    - op: session bind --session <S> --tidy
+      if: 띄운 세션이 아니다
+    - choice: agent
+      source: [plugin/skills/sort/SKILL.md]
+      options:
+        - session bind --session <S> --tidy
+        - view
+        - sort queue
+        - count
+        - seed candidates --days 14
+    - port: recent_transcripts
+      if: 보드가 비어 있어 처음 채우기를 한다
+    - choice: user      # 쌓인 것 하나마다 번호로 고른다
+      source: [sort.queue]
+      options:
+        - task set <task> --state park --resume-when <글> [--next <글> --why <글>]
+        - task set <task> --state done
+        - task set <task> --state drop
+        - proposal adopt <proposal> --as epic --project <project> --done-when <글>
+        - proposal adopt <proposal> --as task --epic <epic>
+        - proposal adopt <proposal> --into <task>
+        - proposal dump <proposal>
+        - proposal drop <proposal>
+        - none
+    - choice: user      # 처음 채우기에서 고른 후보마다
+      source: [plugin/skills/sort/SKILL.md]
+      options:
+        - epic add --project <project> --title <글> --done-when <글>
+        - task add --epic <epic> --title <글>
+        - dump add <글>
+        - none
+
+  # 태그로 시작하는 입력(background 작업 알림, 다른 세션의 메시지)과 subagent의 event는 아무것도 부르지 않는다
+  injected_prompt:
+    - port: typed_by_user
+
+  # 응답이 끝났다(Stop). background 작업이 도는 동안은 끝이 아니다
+  response_end:
+    - op: local hook --session-id <S> --last-message <글>
+    - port: background_running
+    - op: hook stop --session-id <S>
+      if: 도는 background 작업이 없다
+    - op: summary targets
+      if: 도는 background 작업이 없다
+    - start: summarize
+      if: 요약할 task가 있다
+  # Esc로 응답을 끊었다
+  interrupt:
+    - port: background_running
+    - op: hook stop --session-id <S>
+      if: 도는 background 작업이 없다
+    - op: summary targets
+      if: 도는 background 작업이 없다
+    - start: summarize
+      if: 요약할 task가 있다
+  session_end:
+    - op: local hook --session-id <S> --end-reason <글>
+    - port: background_running
+    - op: hook stop --session-id <S>
+      if: 도는 background 작업이 없다
+    - op: summary targets
+      if: 도는 background 작업이 없다
+    - start: summarize
+      if: 요약할 task가 있다
+  # 떼어 띄운 process가 하다 만 task의 다음 행동을 적는다
+  summarize:
+    - op: summary targets
+    - port: read_transcript
+      if: 마지막 응답을 적어 두지 못했다
+    - port: summarize_text
+    - op: task autonext --task <task> --session-id <S> --next-step <글> --next-why <글>
+      if: 요약에서 다음 행동을 읽었다
+    - op: local hook --session-id <S> --summarized-for <시각>
+
+  # 시간이 지나는 것만으로는 아무것도 돌지 않는다. 다음에 무엇이 돌 때 참이 되어 있는 조건들이다
+  time_passes:
+    - condition: 응답을 마친 지 wait_grace_min이 지나 세션이 일하는 중이 아니게 된다
+      seen_by: [every_op, hook.prompt, session.bind]
+    - condition: 응답 끝을 놓친 세션이 마지막 입력에서 두 시간이 지나 일하는 중이 아니게 된다
+      seen_by: [every_op, hook.prompt, session.bind]
+    - condition: 마지막 입력에서 idle_gap_hours가 지나 다음 입력이 새로 시작이 된다
+      seen_by: [hook.prompt]
+    - condition: 내려놓은 지 park_stale_days가 지나 오래 내려놓은 task가 된다
+      seen_by: [count, view, show, sort.queue, hook.prompt]
+    - condition: 마지막 기록에서 keep_days가 지난 hook_session 행이 지워진다
+      seen_by: [local.hook]
+    - condition: /clear로 끝난 지 5분이 지나 이어받을 세션이 아니게 된다
+      seen_by: [local.cleared]
+
+  board_open:
+    - op: settings get
+    - port: board_rev
+    - op: view
+    - port: draw_board
+  rev_watch:
+    - port: board_rev
+  spec_query: []
+  install:
+    - op: count
+    - op: settings get
+    - op: view
+    - op: init
+
+  manual:
+    - op: '*'
+    - port: board_file
+      if: export나 import에 파일을 주었다
+
+config: {table: settings, key: key, value: value}
+
+sample:
+  bindings:
+    S: [B, A, C, F, G, H]
+    P: A
+    0이나 1: ['0', '1']
+    host: mac
+    project: [koguma, 빈프로젝트]
+    epic: [e1, e2, e3, e4]
+    task: [t1, t2, t3, t4, t5]
+    proposal: [r1, r2, r3, r4, r5]
+    dump: d1
+    pid: '100'
+    설정: [trail_keep, theme, summary_model]
+    값: ['20', dark]
+    수: '5'
+    칸: [backlog, todo]
+    상태: [done, drop, park, todo]
+    누가: [inferred, asked]
+    어떻게: [inferred, asked]
+    종류: [epic, task]
+    시각: '2026-01-01T00:00:00.000Z'
+    폴더: /nonexistent
+    파일: /nonexistent/koguma.json
+    글: 한 줄
+    새 이름: 새 프로젝트
+  steps:
+    # 정리 대화의 처음 채우기
+    - op: epic add --project koguma --title 명세 --done-when 끝
+    - op: task add --epic e1 --title 첫째
+    - op: task add --epic e1 --title 둘째
+    - op: task add --epic e1 --title 셋째
+    - op: task add --epic e1 --title 버린일
+    - op: task set t4 --state drop
+    - op: epic add --project koguma --title 쪼갠에픽 --done-when 끝
+    - op: task add --epic e2 --title 끝낼일
+    - op: epic add --project qua --title 시작전에픽 --done-when 끝
+    - op: dump add 덤프
+    # 세션 A와 B가 번갈아 일한다
+    - op: hook prompt --session-id A --host mac
+    - op: session bind --session A --task t1
+    - op: local session --session-id A --cwd /w --transcript-path /w/a.jsonl
+    - op: local hook --session-id A --pid 100 --last-message 응답
+    - {after: 1, op: hook stop --session-id A}
+    - {after: 20, op: hook prompt --session-id B --host mac}
+    - op: session bind --session B --task t2
+    - op: switch reason 급한 --session B
+    - {after: 1, op: hook prompt --session-id A --host mac}
+    - {after: 1, op: hook prompt --session-id B --host mac}
+    - {after: 1, op: hook prompt --session-id A --host mac}
+    - {after: 1, op: hook prompt --session-id A --host mac}
+    - op: hook prompt --session-id D --host mac --spawned --parent-session-id A
+    # 보드 밖의 일, /clear, task 미정
+    - {after: 1, op: hook prompt --session-id C --host mac}
+    - op: session bind --session C --off-board --propose 새일
+    - op: session continue --session-id E --previous-session-id C
+    - {after: 1, op: hook prompt --session-id C --host mac}
+    - op: session bind --session C --epic e1 --propose 미정
+    # 내려놓기, 다 쪼갠 에픽 끝내기, 정리 대화
+    - op: session bind --session B --task t3
+    - op: task park --session B --next 이어서 --why 이유 --resume-when 다음주
+    - op: hook prompt --session-id F --host mac
+    - op: session bind --session F --task t5
+    - op: epic edit e2 --split-done yes
+    - op: task done --session F
+    - op: epic done --session F
+    - op: hook prompt --session-id G --host mac --sort
+    - op: session bind --session G --tidy
+    # 사용자가 직접 치는 명령
+    - op: propose 사용자의것
+    - op: propose 발견 --session C
+    - op: dump propose d1 떼어낸것
+    - op: task edit t1 --next 다음 --why 이유
+    - op: epic add --project koguma --title 나중에픽 --done-when 끝 --purpose 목적 --status backlog
+    - op: project add 빈프로젝트
+    # 여드레 뒤
+    - {after: 1, op: hook stop --session-id A}
+    - {after: 11520, op: session bind --session B --task t2}
+    - op: hook prompt --session-id A --host mac
+    - {after: 1, op: hook prompt --session-id B --host mac}
+    - {after: 1, op: hook prompt --session-id C --host mac}

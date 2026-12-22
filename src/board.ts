@@ -33,7 +33,7 @@ export function parseId(type: IdType, value: unknown): number {
 // ---- 명세 ----
 /** 명세(spec/koguma.yaml)의 procedure를 돌린다. 규칙은 명세에 있고, 여기서는 인자를 넘기고 결과에 이름을 붙이기만 한다. */
 export function spec(ctx: Pick<Ctx, 'db'> & Partial<Ctx>, name: string, args: Record<string, unknown> = {}): Row | undefined {
-  return runSpec(ctx.db, loadSpec(), name, args, ctx) ?? undefined;
+  return runSpec(ctx.db, ctx.spec ?? loadSpec(), name, args, ctx) ?? undefined;
 }
 
 /** id로 온 값을 명세에 넘길 글로 바꾼다. 수로 읽는 것은 명세의 parse_id가 한다. 주지 않았으면 null이다. */

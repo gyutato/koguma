@@ -1,6 +1,7 @@
 // koguma의 type. 실행 코드는 없다(import type으로만 쓴다). 기준: docs/contract.md 3절(표), 4절(op), 6절(view), 7.2절(판정 객체).
 // 보드 화면은 View와 그 안의 type을 여기서 import한다.
 import type { DatabaseSync } from 'node:sqlite';
+import type { Env, Spec } from './spec/engine.ts';
 
 // ---- 값의 종류. src/schema.sql의 CHECK와 같다 ----
 export type EpicStatus = 'backlog' | 'todo' | 'doing' | 'done' | 'dropped';
@@ -68,7 +69,11 @@ export interface HookSessionRow {
 
 // ---- 저장소 층의 op (계약 4절) ----
 /** op 하나를 부를 때의 문맥. local은 local: true인 op에만 있다(이 머신의 local.db) */
-export interface Ctx { db: DatabaseSync; now: string; host: string; local?: DatabaseSync }
+export interface Ctx extends Env {
+  db: DatabaseSync; now: string; host: string; local?: DatabaseSync;
+  /** 돌릴 명세. 없으면 설치된 것(spec/koguma.yaml)이다 */
+  spec?: Spec;
+}
 export interface LocalCtx extends Ctx { local: DatabaseSync }
 
 /**
