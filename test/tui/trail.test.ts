@@ -16,7 +16,7 @@ function trailOf(...moves: Array<[Date, TrailPlace, TrailItem['kind']?]>): Trail
 }
 
 const textOf = (l: Array<{ t: string }>) => l.map((s) => s.t).join('');
-const draw = (trail: TrailItem[], now: Date, w = 49, h = 40) => trailLines(trail, now, w, h);
+const draw = (trail: TrailItem[], now: Date, w = 49, h = 40) => trailLines(trail, [...new Set(trail.flatMap((s) => s.to?.project ?? []))], now, w, h);
 /** 그림의 줄: 그래프, 시각, 네모 수 */
 const rowsOf = (trail: TrailItem[], now: Date, w = 49) => draw(trail, now, w).flatMap((l) => {
   const m = /^(.*?) {2,}(\d\d:00|:30) {3}(.*)$/.exec(textOf(l));
@@ -114,11 +114,13 @@ test('lane이 많아도, 이름이 길어도 폭을 정확히 지킨다', () => 
   }
 });
 
-test('프로젝트의 색: 전환의 순서와 상관없이 같고, 여섯까지는 서로 다르다', () => {
-  const six = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
-  assert.equal(new Set(projectRoles(six).values()).size, 6);
-  assert.deepEqual(projectRoles([...six].reverse()), projectRoles(six));
-  assert.equal(projectRoles([...six, 'eta', 'theta']).size, 8);
+test('프로젝트의 색: 보이는 것만 등록한 순으로 앞의 색부터 쓰고, 여섯을 넘으면 되풀이한다', () => {
+  const order = ['zeta', 'hidden', 'beta', 'alpha'];
+  const want = [['zeta', 'lane0'], ['beta', 'lane1'], ['alpha', 'lane2']];
+  assert.deepEqual([...projectRoles(['alpha', 'beta', 'zeta'], order)], want);
+  assert.deepEqual([...projectRoles(['zeta', 'alpha', 'beta'], order)], want, '전환의 순서와 상관없다');
+  const eight = Array.from({ length: 8 }, (_, i) => `p${i}`);
+  assert.deepEqual([...projectRoles(eight, eight).values()].slice(5), ['lane5', 'lane0', 'lane1']);
 });
 
 test('lane이 폭을 넘으면 마지막 열에 거기 선 일의 수를 적는다', () => {

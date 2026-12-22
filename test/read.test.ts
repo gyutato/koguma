@@ -71,7 +71,7 @@ test('view: 계약 6절의 필드 이름과 모양', async () => {
   const v = await call('view', {});
 
   assert.deepEqual(keys(v), ['backlog', 'counts', 'doing', 'done', 'dump', 'generated_at', 'host', 'last_board_task',
-    'left_open', 'n', 'now', 'parked', 'proposals', 'rev', 'todo', 'trail']);
+    'left_open', 'n', 'now', 'parked', 'projects', 'proposals', 'rev', 'todo', 'trail']);
   assert.equal(typeof v.rev, 'number');
   assert.equal(v.generated_at, now());
   assert.equal(v.host, 'mac');

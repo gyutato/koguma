@@ -15,16 +15,17 @@ function base(now: Date): View {
   return {
     rev: 1, generated_at: now.toISOString(), host: 'mac',
     n: { total: 0, open: 0, proposals: 0, unassigned: 0, stale_park: 0 },
-    now: null, last_board_task: null, trail: [], left_open: [], doing: [], todo: [], backlog: [], done: [],
+    now: null, last_board_task: null, projects: [], trail: [], left_open: [], doing: [], todo: [], backlog: [], done: [],
     proposals: [], dump: [], parked: [], counts: { proposals: 0, dump: 0, parked: 0, todo: 0, backlog: 0, done: 0 },
   };
 }
 
-/** n과 counts를 목록에서 다시 센다. */
+/** n과 counts를 목록에서 다시 세고, projects를 전환 기록에서 모은다. */
 function recount(v: View): View {
   const stale = v.parked.filter((p) => p.stale).length;
   const unassigned = v.proposals.filter((p) => p.source === 'unassigned').length;
   v.n = { total: v.left_open.length + v.proposals.length + stale, open: v.left_open.length, proposals: v.proposals.length, unassigned, stale_park: stale };
+  v.projects = [...new Set(v.trail.flatMap((w) => w.to?.project ?? []))];
   v.counts = { proposals: v.proposals.length, dump: v.dump.length, parked: v.parked.length, todo: v.todo.length, backlog: v.backlog.length, done: v.done.length };
   return v;
 }

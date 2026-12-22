@@ -100,18 +100,12 @@ export function readTrail(trail: View['trail'], now: Date): Trail {
 }
 
 /**
- * 프로젝트마다의 색. 이름에서 정하므로 전환의 순서가 바뀌어도 그대로다.
- * 이름이 같은 색을 가리키면 이름 순으로 뒤의 것이 다음 빈 색을 쓴다. 여섯을 넘으면 되풀이한다.
+ * 프로젝트마다의 색. TRAIL에 보이는 것만 등록한 순(order)으로 앞의 색부터 쓴다. 전환의 순서가 바뀌어도 그대로다.
+ * 여섯을 넘으면 되풀이한다.
  */
-export function projectRoles(names: Iterable<string>): Map<string, Role> {
-  const out = new Map<string, Role>();
-  const n = LANE_ROLES.length;
-  for (const name of [...new Set(names)].sort()) {
-    let at = [...name].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 9973, 0) % n;
-    if (out.size < n) while ([...out.values()].includes(LANE_ROLES[at]!)) at = (at + 1) % n;
-    out.set(name, LANE_ROLES[at]!);
-  }
-  return out;
+export function projectRoles(shown: Iterable<string>, order: readonly string[]): Map<string, Role> {
+  const seen = new Set(shown);
+  return new Map(order.filter((p) => seen.has(p)).map((p, i) => [p, LANE_ROLES[i % LANE_ROLES.length]!]));
 }
 
 /** 맨 위의 숫자 둘. 자리가 있으면 세 줄 높이로, 낮거나 좁으면 한 줄로 */
@@ -137,8 +131,8 @@ function squares(to: Role[], w: number): { spans: Span[]; used: number } {
   return { spans, used: over ? w : to.length * 2 };
 }
 
-/** TRAIL의 줄들. w는 쓸 수 있는 폭, h는 보이는 줄 수(낮으면 맨 위를 한 줄로 줄인다). */
-export function trailLines(trail: View['trail'], now: Date, room: number, h: number): Span[][] {
+/** TRAIL의 줄들. projects는 등록한 순의 프로젝트 이름, w는 쓸 수 있는 폭, h는 보이는 줄 수(낮으면 맨 위를 한 줄로 줄인다). */
+export function trailLines(trail: View['trail'], projects: View['projects'], now: Date, room: number, h: number): Span[][] {
   const tr = readTrail(trail, now);
   const w = Math.min(room, MAX_W);
   const colsNeeded = Math.max(3, ...tr.lanes.map((l) => l.col + 1));
@@ -151,7 +145,7 @@ export function trailLines(trail: View['trail'], now: Date, room: number, h: num
   const lw = laneW(cols, gap), bw = w - lw - TIME_W;
   const xOf = (l: Lane) => Math.min(l.col, cols - 1) * gap;
 
-  const roles = projectRoles(tr.project.values());
+  const roles = projectRoles(tr.project.values(), projects.map(tidy));
   const nameOf = (job: string) => {
     const p = tr.project.get(job) ?? OFF_BOARD, most = bw - 2;
     return width(p) <= most ? p : `${wrapCells(p, most - 1)[0]}…`;

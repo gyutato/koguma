@@ -140,6 +140,8 @@ export function buildView(ctx: Ctx): View {
       left_at: t.left_at, next_step: t.next_step, next_why: t.next_why, return: returnShape(returnInfo(ctx, t.id)),
     }));
 
+  const projects = db.prepare('SELECT name FROM project ORDER BY id').all().map((r) => text(r, 'name'));
+
   // 보관한 프로젝트의 에픽은 화면에서 뺀다. 보관은 닫힌 에픽만 남은 프로젝트에만 되므로 N과 어긋나지 않는다.
   const epics = db.prepare(`${EPIC_SQL} WHERE e.status <> 'dropped' AND p.archived_at IS NULL ORDER BY p.id, e.pos, e.id`).all().map(epicWithProject);
   const sizes = new Map(db.prepare("SELECT epic_id, COUNT(*) total FROM task WHERE state <> 'drop' GROUP BY epic_id")
@@ -176,7 +178,7 @@ export function buildView(ctx: Ctx): View {
 
   return {
     rev: rev(db), generated_at: ctx.now, host: ctx.host, n: countN(ctx),
-    now, last_board_task: last, trail: trailOf(db, -1), left_open: leftOpen,
+    now, last_board_task: last, projects, trail: trailOf(db, -1), left_open: leftOpen,
     doing, todo, backlog, done, proposals, dump, parked,
     counts: { proposals: proposals.length, dump: dump.length, parked: parked.length, todo: todo.length, backlog: backlog.length, done: done.length },
   };

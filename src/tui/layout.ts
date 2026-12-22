@@ -200,7 +200,7 @@ function placeSpans(p: PlaceLike | null | undefined): Span[] {
 /** TRAIL의 내용. h는 보이는 줄 수 */
 function trailRows(v: View, now: Date, iw: number, h: number): Row[] {
   if (!v.trail.length) return [text1(iw, [sp('아직 기록된 전환이 없습니다', 'faint')])];
-  return trailLines(v.trail, now, iw, h).map((l) => R([cell(iw, l)]));
+  return trailLines(v.trail, v.projects, now, iw, h).map((l) => R([cell(iw, l)]));
 }
 
 // ---- 정리할 것: LEFT OPEN, 그 아래 STALE와 PROPOSALS 소제목 ----

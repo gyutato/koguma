@@ -184,6 +184,8 @@ export interface View {
   now: NowPlace | null;
   /** now.kind가 task가 아닐 때 마지막으로 보드 위에 있던 task. 없으면 null */
   last_board_task: LastBoardTask | null;
+  /** 프로젝트 이름. 등록한 순. 보관한 것도 들어 있다(전환 기록에 남아 있을 수 있다) */
+  projects: string[];
   /** 최근 것부터 */
   trail: TrailItem[];
   /** 하다 만 task. 최근에 떠난 순 */
