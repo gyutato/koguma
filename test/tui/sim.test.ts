@@ -158,7 +158,9 @@ test('unrelated로 표시한 뒤의 입력에는 문맥이 없고, 선택지는 
 test('다 쪼갠 에픽을 끝내지 못하는 까닭으로 epic.split_done이 보인다', async () => {
   const world = new World(spec);
   await world.play(scenario('split-done'));
-  assert.match(strip(renderSim(world, 'A', gaps, dark, 80, 24, 'report')), /not_allowed[\s\S]*epic\.split_done/);
+  const out = strip(renderSim(world, 'A', gaps, dark, 80, 24, 'report'));
+  assert.match(out, /not_allowed[\s\S]*epic\.split_done/);
+  assert.doesNotMatch(out, /epic\.drop/, 'op는 column의 맹점이 아니다');
   world.close();
 });
 

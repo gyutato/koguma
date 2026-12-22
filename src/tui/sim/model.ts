@@ -57,7 +57,7 @@ export function relatedGaps(spec: Spec, r: Report, gaps: Gap[] | null): string[]
     for (const w of out) for (const x of JSON.stringify(spec.views?.[w] ?? '').match(/\w+/g) ?? []) out.add(x);
     return out;
   };
-  const seek = (read: Set<string>) => (gaps ?? []).flatMap((g) => g.items.filter((i) => { const m = /^\w+\.(\w+)(\s|$)/.exec(i); return m?.[1] !== undefined && read.has(m[1]) && !/ = /.test(i); }).map((i) => `${i}: ${g.title.replace(/ \(.*$/, '')}`));
+  const seek = (read: Set<string>) => (gaps ?? []).flatMap((g) => g.items.filter((i) => { const m = /^\w+\.(\w+)(\s|$)/.exec(i); return m?.[1] !== undefined && read.has(m[1]) && !/ = /.test(i) && !spec.ops?.[i.split(/[\s:]/)[0] ?? '']; }).map((i) => `${i}: ${g.title.replace(/ \(.*$/, '')}`));
   const near = seek(words(proc.steps[last.step - 1] ?? {}));
   return near.length ? near : seek(words(proc.steps.slice(0, last.step)));
 }
