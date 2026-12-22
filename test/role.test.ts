@@ -21,14 +21,14 @@ const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'koguma.j
 const spec = loadSpec(), KINDS = ['spawned', 'unrelated', 'user', 'tidy'], ME = 'A';
 const REFUSED = /스스로 부를 수 있는 명령이 아닙니다|보드를 읽기만 하므로|부른 세션\(.*\)이 아닌/;
 
-/** 승인된 표(plan의 R3)를 명세와 따로 적은 것 */
+/** 승인된 표(plan의 R3과 그 뒤에 정리 대화에 더한 연결)를 명세와 따로 적은 것 */
 const READ = ['view', 'show', 'trail', 'count', 'where', 'sort.queue', 'settings.get', 'seed.candidates', 'init'];
 function expected(kind: string, op: string, a: Args): boolean {
   const has = (...keys: string[]) => keys.every((k) => a[k] !== undefined), only = (...keys: string[]) => Object.keys(a).every((k) => k === '_' || keys.includes(k));
   const mine = a['session'] === ME, bare = (a._ ?? []).length;
   if (READ.includes(op)) return true;
   if (kind === 'spawned') return false;
-  if (op === 'session.bind') return mine && (kind !== 'tidy' || has('tidy'));
+  if (op === 'session.bind') return mine;
   if (kind !== 'tidy' && op === 'propose') return only('epic');
   if (kind === 'unrelated') return false;
   if (op === 'epic.done') return mine && bare === 1;
@@ -40,7 +40,7 @@ function expected(kind: string, op: string, a: Args): boolean {
     return op === 'proposal.adopt' && (has('session') ? mine && only('session', 'done_when', 'project', 'title') : a['as'] === 'task' && only('as', 'title'));
   }
   if (op === 'task.set') return a['state'] === 'park' && has('resume_when');
-  if (op === 'proposal.adopt') return has('into') || (a['as'] === 'epic' && only('as', 'project', 'done_when')) || (a['as'] === 'task' && has('epic') && only('as', 'epic'));
+  if (op === 'proposal.adopt') return has('into') || (a['as'] === 'epic' && only('as', 'project', 'done_when', 'title')) || (a['as'] === 'task' && has('epic') && only('as', 'epic', 'title'));
   if (op === 'epic.add') return only('project', 'title', 'done_when');
   return op === 'proposal.dump' || op === 'dump.add';
 }
@@ -171,6 +171,26 @@ test('spec run과 simulator의 World도 같은 판정을 거친다', async () =>
   assert.match(await error('task add --epic e1 --title 둘', 'user_prompt', 'A') ?? '', /무관 세션이/);
   assert.equal(await error('task add --epic e1 --title 둘', 'user_prompt'), undefined);
   world.close();
+});
+
+test('정리 대화를 마친 세션은 스스로 연결해 작업 세션이 되고 task를 끝낼 수 있다. /clear를 거쳐도 같다', async () => {
+  for (const clear of [false, true]) {
+    const world = new World(spec), error = async (op: string, by: string) => (await world.step({ after: 1, op, by })).results[0]?.error, S = clear ? 'B' : 'A';
+    const kind = () => world.tables().get('session')?.rows.find((r) => r['id'] === S)?.['kind'];
+    await world.step({ after: 0, op: 'epic add --project p --title 에픽 --done-when 끝', by: 'sort_prompt' });
+    await world.step({ after: 0, op: 'task add --epic e1 --title 하나', by: 'sort_prompt' });
+    await world.step({ after: 0, on: 'session_start', with: { S: 'A', '시작한 방식': 'startup' } });
+    await world.step({ after: 0, on: 'sort_prompt', with: { S: 'A' } });
+    if (clear) await world.step({ after: 1, on: 'session_clear', with: { S: 'A', '새 S': 'B' } });
+    await world.step({ after: 1, on: 'user_prompt', with: { S, 입력: '하나를 하자' } });
+    assert.equal(kind(), 'tidy');
+    assert.match(await error(`task done --session ${S}`, 'user_prompt') ?? '', /^not_allowed: 정리 대화가 스스로/);
+    assert.equal(await error(`session bind --session ${S} --task t1`, 'user_prompt'), undefined);
+    assert.equal(kind(), 'user');
+    assert.equal(await error(`task done --session ${S}`, 'user_prompt'), undefined);
+    assert.equal(world.tables().get('task')?.rows[0]?.['state'], 'done');
+    world.close();
+  }
 });
 
 test('koguma spec roles는 표의 모든 줄과 성격을 낸다', async () => {

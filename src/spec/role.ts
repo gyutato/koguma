@@ -1,4 +1,5 @@
 // 세션의 성격마다 스스로 부를 수 있는 명령(명세의 roles). CLI의 거절과 koguma spec roles가 같은 표를 읽는다.
+import { eul, ga, neun } from '../hook/render.ts';
 import type { Args } from '../types.ts';
 import { commandOf, covers, parseLine } from './command.ts';
 import type { Command, Value } from './command.ts';
@@ -30,10 +31,10 @@ export function refusal(spec: Spec, { kind, id }: { kind: string; id: string }, 
   const may = mayOf(spec, kind);
   if (may.some((l) => covers(owned(l, roles.self, id), c))) return null;
   const name = op.replace('.', ' ');
-  if (!role.asked) return `${role.name}은 보드를 읽기만 하므로 ${name}을(를) 부를 수 없습니다. ${ASKED}를 붙여도 되지 않습니다. 필요하면 이 세션을 띄운 쪽, 사용자가 보는 세션이 합니다.`;
+  if (!role.asked) return `${neun(role.name)} 보드를 읽기만 하므로 ${eul(name)} 부를 수 없습니다. ${ASKED}를 붙여도 되지 않습니다. 필요하면 이 세션을 띄운 쪽, 사용자가 보는 세션이 합니다.`;
   const names = Object.keys(spec.ops ?? {}), same = role.may.filter((l) => parseLine(l, names)?.op === op);
   return [
-    may.some((l) => covers(l, c)) ? `부른 세션(${id})이 아닌 세션의 id로 ${name}을(를) 부를 수 없습니다.` : `${role.name}이 스스로 부를 수 있는 명령이 아닙니다: ${name}.`,
+    may.some((l) => covers(l, c)) ? `부른 세션(${id})이 아닌 세션의 id로 ${eul(name)} 부를 수 없습니다.` : `${ga(role.name)} 스스로 부를 수 있는 명령이 아닙니다: ${name}.`,
     ...(same.length ? [`이 명령은 이 꼴로 부릅니다(<${roles.self}>는 이 세션의 id): ${same.join(' | ')}.`] : []),
     `${same.length ? '이 꼴로 할 수 없는 일을 ' : ''}사용자가 이 대화에서 직접 시킨 것이면 ${ASKED}를 붙여 다시 부르고, 아니면 부르지 않습니다.`,
   ].join(' ');

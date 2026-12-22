@@ -57,7 +57,7 @@ plugin과 marketplace, `~/.local/bin/koguma` link(이 저장소의 `dist/bin/kog
 - `koguma --help`: 명령마다 인자, 하는 일, 부르는 쪽.
 - `koguma spec`: 규칙의 명세가 있는 곳, 명세를 검사하고 돌려 보는 방법.
 
-Claude Code 세션이 스스로 부를 수 있는 명령은 세션의 성격(작업, 무관, 정리 대화, 띄운 세션)마다 정해져 있고, 표에 없는 명령은 거절합니다. 사용자가 대화에서 직접 시킨 것이면 agent가 `--asked`를 붙여 부르고, terminal에서 직접 치면 전부 됩니다. 표는 `koguma spec roles`로 봅니다.
+Claude Code 세션이 스스로 부를 수 있는 명령은 세션의 성격(작업, 무관, 정리 대화, 띄운 세션)마다 정해져 있고, 표에 없는 명령은 거절합니다. 사용자가 대화에서 직접 시킨 것이면 agent가 `--asked`를 붙여 부르고, terminal에서 직접 치면 전부 됩니다. Claude Code 안에서 `!koguma ...`로 친 명령도 그 세션이 부른 것으로 판정하므로, 직접 시킨 편집이면 `--asked`를 붙입니다. 표는 `koguma spec roles`로 봅니다.
 
 koguma의 규칙(상태 전이, 조건, 효과)은 `spec/koguma.yaml` 한 곳에 SQL로 적혀 있고, koguma는 그 파일을 실행합니다. `--help`도 그 파일에서 만들어지므로 여기에 명령을 따로 옮겨 적지 않습니다.
 

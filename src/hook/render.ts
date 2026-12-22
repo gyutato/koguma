@@ -52,7 +52,11 @@ function batchim(word: string): number {
   return /[mnMN]/.test(c) ? 4 : 0;
 }
 /** 목적격 조사 을/를. */
-function eul(word: string): string { return word + (batchim(word) ? '을' : '를'); }
+export function eul(word: string): string { return word + (batchim(word) ? '을' : '를'); }
+/** 주격 조사 이/가. */
+export function ga(word: string): string { return word + (batchim(word) ? '이' : '가'); }
+/** 보조사 은/는. */
+export function neun(word: string): string { return word + (batchim(word) ? '은' : '는'); }
 /** 방향 조사 으로/로(ㄹ 받침은 로). 따옴표 뒤에 붙인다. */
 function ro(word: string): string { const b = batchim(word); return b && b !== 8 ? '으로' : '로'; }
 

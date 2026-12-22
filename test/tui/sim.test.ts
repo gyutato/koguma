@@ -134,7 +134,7 @@ test('first-bind를 key만으로 끝까지 따라가고 저장하면, 파일의 
   app.unmount(); want.close(); again.close();
 });
 
-test('정리 대화가 된 세션의 입력에는 문맥이 없고, 선택지는 고를 수 없으며 직접 입력에만 있다', async () => {
+test('정리 대화가 된 세션의 입력에는 문맥이 없어 그 입력의 선택지는 고를 수 없고, 정리 대화가 연 연결의 선택은 남아 있다', async () => {
   const world = new World(spec);
   await world.play(scenario('unrelated-grows').slice(0, 3));
   const app = mount(world, 120, 50);
@@ -150,7 +150,9 @@ test('정리 대화가 된 세션의 입력에는 문맥이 없고, 선택지는
   assert.match(app.frame(), /고를 수 없다: 이번에/);
   assert.equal(world.moves.length, n, '고를 수 없는 것은 일으켜지지 않는다');
   const items = itemsOf(world, 'A', gaps);
-  assert.ok(items.filter((i) => i.kind === 'option' && i.form.includes('--task')).every((i) => i.kind === 'option' && i.blocked));
+  const binds = (by: string) => items.flatMap((i) => (i.kind === 'option' && i.by === by && i.form.startsWith('session bind --session <S> --task') ? [i.blocked !== null] : []));
+  assert.deepEqual(binds('user_prompt'), [true]);
+  assert.deepEqual(binds('sort_prompt'), [false]);
   assert.ok(items.some((i) => i.kind === 'direct' && i.form.startsWith('session bind --session <S> --task')));
   app.unmount();
 });
