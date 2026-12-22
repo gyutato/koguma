@@ -41,7 +41,7 @@ async function readStdin(): Promise<string> {
 
 export async function main(argv: string[]): Promise<void> {
   const [first, second] = argv;
-  if (first === 'hook') {            // 무슨 일이 있어도 exit code 0 (NFR-12)
+  if (first === 'hook') {            // 무슨 일이 있어도 exit code 0
     try {
       const { runHook } = await import('./hook/main.ts');
       const out = await runHook(second, await readStdin());

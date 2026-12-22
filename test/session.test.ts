@@ -112,7 +112,7 @@ test('판정: unbound, 처음 연결(same), switch와 사유, same, return', asy
   assert.deepEqual(switches(db).map((w) => w.kind), ['switch', 'return']);
 });
 
-test('일하는 중인 세션(G-02): 떠나온 task를 하다 맒으로 바꾸지 않는다', async () => {
+test('일하는 중인 세션: 떠나온 task를 하다 맒으로 바꾸지 않는다', async () => {
   const { db } = fresh();
   const s = seed(db);
   await prompt('A');

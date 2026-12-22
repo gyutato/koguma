@@ -17,7 +17,7 @@ const EPIC_SQL = `SELECT e.*, p.name AS project FROM epic e JOIN project p ON p.
 type EpicWithProject = EpicRow & { project: string };
 function epicWithProject(r: Row | undefined): EpicWithProject { return { ...epicRow(r), project: text(r, 'project') }; }
 
-/** 버린 task를 뺀 목록. 버린 task는 카드에도 진척에도 넣지 않는다(W1의 3). */
+/** 버린 task를 뺀 목록. 버린 task는 카드에도 진척에도 넣지 않는다. */
 function tasksOf(db: DatabaseSync, epicId: number): TaskRow[] {
   return db.prepare("SELECT * FROM task WHERE epic_id = ? AND state <> 'drop' ORDER BY pos, id").all(epicId).map(taskRow);
 }
@@ -95,7 +95,7 @@ function trailOf(db: DatabaseSync, limit: number): TrailItem[] {
 }
 
 /**
- * 보드 위의 마지막 task: 마지막으로 떠나온 task 가운데 닫히지 않은 것(제안서 "계산하는 값").
+ * 보드 위의 마지막 task: 마지막으로 떠나온 task 가운데 닫히지 않은 것.
  * 닫힌 task는 돌아갈 곳이 아니므로 뺀다. FOCUS가 task일 때는 부르는 쪽이 쓰지 않는다.
  */
 export function lastBoardTask(db: DatabaseSync): TaskRow | null {
@@ -210,7 +210,7 @@ function countText(n: N): string {
 
 const LABEL: Record<string, string> = { done: 'DONE', now: 'NOW ', open: 'OPEN', park: 'PARK', todo: 'TODO' };
 
-/** 순서는 제안서 W1: 최근 전환, 하다 만 task, Doing, Todo, Backlog, Done, 구석의 수. */
+/** 순서: 최근 전환, 하다 만 task, Doing, Todo, Backlog, Done, 구석의 수. */
 function showText(v: View): string {
   const at = v.generated_at;
   const out = [countText(v.n)];

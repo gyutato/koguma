@@ -1,4 +1,4 @@
--- koguma 원본(board.db)의 schema. 기준 문서: docs/contract.md 3절, 제안서 "데이터 구조" 탭.
+-- koguma 원본(board.db)의 schema.
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '1'), ('rev', '0');
 

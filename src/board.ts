@@ -1,5 +1,5 @@
 // 여러 op가 함께 쓰는 규칙. 규칙 자체는 spec/koguma.yaml에 있고 여기서는 그 procedure를 부른다.
-// 에픽과 task를 만드는 코드, N을 세는 코드는 여기 한 곳에만 둔다(NFR-16).
+// 에픽과 task를 만드는 코드, N을 세는 코드는 여기 한 곳에만 둔다.
 import type { DatabaseSync } from 'node:sqlite';
 import { KogumaError, minutesBetween, openBoard } from './db.ts';
 import {

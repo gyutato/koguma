@@ -8,7 +8,7 @@ import type { Args, Ctx, LocalCtx, OpTable, SessionRow, TaskRow } from '../types
 import { taskInfo } from './read.ts';
 
 /**
- * [C]가 local.db에 두는 표. 원본에도 export에도 가지 않는다(NFR-20).
+ * [C]가 local.db에 두는 표. 원본에도 export에도 가지 않는다.
  * spawned가 null이면 아직 세션의 kind를 가리지 않았다는 뜻이다.
  * summarized_for: 이 세션의 어느 응답(last_response_at)까지 요약을 시도했는가. 실패해도 같은 응답을 다시 요약하지 않는다.
  */
@@ -110,7 +110,7 @@ export const ops = {
           .run(...sqlValues(sid, ...given.map((k) => args[k]), ctx.now));
       }
       if (args.pid !== undefined) {
-        // 세션이 시작될 때 오래된 행을 지운다. 이 표가 쌓이기만 하지 않게 한다(NFR-04)
+        // 세션이 시작될 때 오래된 행을 지운다. 이 표가 쌓이기만 하지 않게 한다(docs/adr/0001)
         const days = setting(ctx.db, 'keep_days') ?? 30;
         local.prepare('DELETE FROM hook_session WHERE updated_at < ?').run(new Date(new Date(ctx.now).getTime() - days * 86400000).toISOString());
       }

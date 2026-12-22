@@ -1,4 +1,4 @@
-// 로컬 저장소. 실제 위치를 아는 코드는 이 파일뿐이다(NFR-11).
+// 로컬 저장소. 실제 위치를 아는 코드는 이 파일뿐이다.
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';

@@ -1,5 +1,5 @@
-// 정리 대화가 하나씩 보여 줄 차례(제안서 W5).
-// 쌓인 것마다 유한한 선택지를 주고, 선택지에는 항상 "버린다"가 있다(불변 원칙, FR-42).
+// 정리 대화가 하나씩 보여 줄 차례.
+// 쌓인 것마다 유한한 선택지를 주고, 선택지에는 항상 "버린다"가 있다(docs/adr/0001).
 import * as B from '../board.ts';
 import { proposalRow, taskRow } from '../narrow.ts';
 import type { LocalCtx, OpTable, ProposalKind, ProposalRow, ProposalSource, TaskRow } from '../types.ts';

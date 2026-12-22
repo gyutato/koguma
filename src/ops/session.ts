@@ -135,7 +135,7 @@ export const ops = {
     },
   },
 
-  // cwd와 transcript_path는 이 머신의 local.db에만 둔다(NFR-20, Q-25)
+  // cwd와 transcript_path는 이 머신의 local.db에만 둔다
   'local.session': {
     local: true,
     run(ctx: LocalCtx, args: Args) {

@@ -1,6 +1,6 @@
 // Claude Code hook의 진입. 무엇이 언제 불리는지는 spec/koguma.yaml의 triggers와 flows에 있다.
 // runHook(name, stdinText)는 Claude Code에 돌려줄 문자열을 돌려준다. 무슨 일이 있어도 예외를 밖으로 내지 않는다:
-// 실패하면 hook.log에 남기고 빈 문자열을 돌려준다(NFR-12. exit 2는 사용자의 입력을 막으므로 cli.js가 언제나 0으로 끝낸다).
+// 실패하면 hook.log에 남기고 빈 문자열을 돌려준다(exit 2는 사용자의 입력을 막으므로 cli.js가 언제나 0으로 끝낸다).
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -169,7 +169,7 @@ async function prompt(input: unknown, o: HookContext): Promise<string> {
   if (loc?.spawned == null) loc = await ensureLocal(input, o);   // SessionStart를 놓친 세션(세션 도중에 plugin을 켬 등)
 
   const isSort = SORT.test(String(get(input, 'prompt')).trim());
-  // 사용자의 입력 원문은 넘기지 않는다. 판정에 쓰지 않고, 원본이 다른 머신으로 옮겨 가도 회사 정보가 가지 않게 한다(NFR-20)
+  // 사용자의 입력 원문은 넘기지 않는다. 판정에 쓰지 않고, 원본이 다른 머신으로 옮겨 가도 회사 정보가 가지 않게 한다
   const v = await call('hook.prompt', {
     session_id: sid, host: host(), spawned: !!loc.spawned, ...(loc.parent_session_id ? { parent_session_id: loc.parent_session_id } : {}),
     ...(isSort ? { sort: true } : {}),

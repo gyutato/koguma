@@ -1,5 +1,5 @@
-// 판정 객체(verdict)를 agent에게 넘기는 문맥으로 바꾼다. 기준: 제안서 W3.
-// hook은 사실과 그 세션 id가 채워진 명령만 넘긴다. 사용자에게 하는 말은 agent가 답변 안에서 한다(Q-17).
+// 판정 객체(verdict)를 agent에게 넘기는 문맥으로 바꾼다.
+// hook은 사실과 그 세션 id가 채워진 명령만 넘긴다. 사용자에게 하는 말은 agent가 답변 안에서 한다.
 // 문맥은 transcript에 쌓이므로 짧게 쓴다. 보드 목록은 unbound의 첫 입력에만 싣는다.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,7 +21,7 @@ export function rulesText(sessionId: string, cmd = 'koguma'): string {
 
 /** "project / epic / task". 빈 칸은 뺀다. */
 function full(p: Place): string { return [p.project, p.epic, p.task].filter(Boolean).join(' / '); }
-/** 사용자에게 보이는 짧은 이름(W3의 "rest-api / trace 추적"). */
+/** 사용자에게 보이는 짧은 이름(예: "rest-api / trace 추적"). */
 function short(p: Place): string {
   if (p.kind === 'off_board') return '보드 밖의 일';
   return [p.project, p.task ?? p.epic].filter(Boolean).join(' / ');

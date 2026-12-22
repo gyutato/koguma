@@ -42,7 +42,7 @@ test('export와 import의 왕복: 표의 내용과 view가 같다', async () => 
   let { db, local, home } = fresh();
   await build(db);
   const hasView = !!(await ops()).view;
-  // 돌아가는 명령의 cwd는 local.db에서 오고 원본을 옮겨도 따라가지 않는다(NFR-20). 그래서 view는 local.db를 채우기 전에 잡는다
+  // 돌아가는 명령의 cwd는 local.db에서 오고 원본을 옮겨도 따라가지 않는다. 그래서 view는 local.db를 채우기 전에 잡는다
   const view = hasView ? await call('view') : null;
   local.prepare("INSERT INTO session_local (session_id, cwd, transcript_path) VALUES ('A', '/Users/me/secret-dir', '/Users/me/.claude/x.jsonl')").run();
   const file = join(home, 'board.json');

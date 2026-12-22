@@ -125,4 +125,4 @@ KOGUMA_HOME=/tmp/kg claude --plugin-dir plugin        # plugin을 붙여 세션 
 | `dist`, `.dist-*` | 설치본. `dist`는 `install.sh`가 만든 `.dist-*` 중 하나를 가리키는 symlink입니다. git에 넣지 않습니다. |
 | `spec/` | 명세(`koguma.yaml`)와 본보기 scenario(`scenarios/`). |
 | `src/spec/` | 명세의 실행기, 검사, simulator의 바탕. |
-| `docs/proposal/` | 제안서. 무엇을 왜 만드는지. |
+| `docs/adr/` | 왜 이렇게 만들었는지의 결정 기록(ADR). 쓰는 법은 그 안의 `README.md`. |
