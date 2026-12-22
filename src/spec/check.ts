@@ -305,9 +305,9 @@ function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
   }));
 
   return [
-    { title: '계기가 직접 입력뿐인 op', items: Object.keys(spec.ops ?? {}).filter((o) => !ops.has(o)) },
-    { title: '닿는 op의 옵션 가운데 계기가 직접 입력뿐인 것', items: idleOptions(spec, paths) },
-    { title: '닿는 writer가 없는 column (쓰는 procedure가 모두 계기가 직접 입력뿐인 op 아래에 있다)',
+    { title: '계기가 직접 입력뿐인 op', note: '사용자가 terminal에서 직접 쳐야만 불린다. hook도 agent도 정리 대화도 부르지 않는다', items: Object.keys(spec.ops ?? {}).filter((o) => !ops.has(o)) },
+    { title: '닿는 op의 옵션 가운데 계기가 직접 입력뿐인 것', note: '명령은 불리지만 이 옵션을 붙여 부르는 곳이 없다', items: idleOptions(spec, paths) },
+    { title: '닿는 writer가 없는 column (쓰는 procedure가 모두 계기가 직접 입력뿐인 op 아래에 있다)', note: '평소의 사용으로는 채워지거나 바뀌지 않는다',
       items: columns.filter((c) => writers(c).length && !writers(c).some((p) => reached.has(p))).map((c) => `${name(c)}  (쓰는 곳: ${writers(c).join(', ')})`) },
     { title: '닿는 writer가 있지만 직접 입력 없이는 NULL만 들어가는 column', note: '어림: 직접 친 명령을 뺀 표본에서 NULL이 아닌 값이 들어간 적이 없다',
       items: columns.filter((c) => !c.notnull && !c.pk && writers(c).some((p) => reached.has(p)) && !landed.has(name(c))).map((c) => `${name(c)}  (쓰는 곳: ${writers(c).join(', ')})`) },
@@ -316,7 +316,7 @@ function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
     { title: '어느 곳도 읽지 않는 column', note: '명세 밖은 어림: 표본에서 값을 바꿔도 결과가 달라지는 op가 없었다. 파일로 옮기는 op(outside)와, op의 결과를 받은 화면이 그 값을 쓰는지는 보지 않는다',
       items: [...unread.filter((c) => !felt.get(name(c))?.size).map(name),
         ...selfish.filter((c) => !kept.get(name(c))?.size).map((c) => `${name(c)}  (자기를 다시 쓸 때만 읽는다: ${[...new Set(steps.filter((st) => st.reads.has(name(c))).map((st) => st.proc))].join(', ')})`)] },
-    { title: '닿지 않는 enum 값', items: values },
+    { title: '닿지 않는 enum 값', note: '직접 입력 없이는 이 상태가 되지 않는다', items: values },
     { title: '닿지 않는 전이 (그 procedure에 닿는 계기가 없다)', items: table.filter((x) => !reached.has(x.t.by)).map(line) },
     { title: '닿는 procedure 안에 있지만 직접 입력 없이는 일어나지 않은 전이', note: '어림: 직접 친 명령을 뺀 표본에서는 돌지 않고, 넣은 표본에서는 돌았다',
       items: table.filter((x) => reached.has(x.t.by) && firedAtAll.has(`${x.t.by}#${x.t.step}`) && !fired.has(`${x.t.by}#${x.t.step}`)).map(line) },
@@ -339,7 +339,7 @@ function unenforced(spec: Spec, a: Conformity): string[] {
     `  - 견줄 hook이 없는 출발점(${listed(a.unseen)})의 op 줄: 읽기만 하는 op인지만 본다`,
     `  - port ${Object.keys(spec.ports ?? {}).length}개의 in과 out: adapter 파일이 있는지만 본다`,
     `  - condition ${count(({ s }) => s.condition !== undefined)}개의 글, seen_by, holds: holds는 화면에 보여 주는 SQL이고 판정하는 코드와 따로 적혀 있다`,
-    '  - trigger의 actor, choice의 actor',
+    '  - trigger의 actor, choice의 actor, op와 trigger의 does',
     `  - hook이 읽지만 어느 trigger의 env에도 없는 환경 변수: ${listed(a.env)}`,
     '  - forms: 옵션의 이름은 코드가 찾아보는 것과 맞춰 본다. 받는 값의 범위와 위치 인자의 수는 보지 않는다. outside인 op는 부르지 않으므로 아무것도 보지 않는다',
     '  - 선택지를 알려 주는 글: CLI의 이름이나 backtick 뒤에 적힌 명령만 찾는다. 산문으로 쓴 명령과, 언제 부르라고 하는지는 보지 않는다. port와 op가 내는 글은 표본에 나온 상태의 것만 본다',
@@ -349,7 +349,7 @@ function unenforced(spec: Spec, a: Conformity): string[] {
 }
 
 // ---- CLI: koguma spec check | table <table.column> | who <table.column 또는 op> ----
-const USAGE = 'koguma spec check | table <table.column> | who <table.column 또는 op> | run <scenario 파일> [--full] [--json] | sim [scenario 파일]';
+const USAGE = '없는 명령이거나 인자가 빠졌습니다. 쓰는 법: koguma spec';
 const listed = (items: Iterable<string>) => [...items].join(', ') || '없음';
 
 export async function cli(spec: Spec, registry: Registry, [cmd, arg = '']: string[]): Promise<{ text: string; ok: boolean }> {

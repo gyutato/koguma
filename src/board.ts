@@ -1,4 +1,4 @@
-// 여러 op가 함께 쓰는 규칙. 기준: docs/contract.md 3절, 7.3절, 제안서 "데이터 구조" 탭.
+// 여러 op가 함께 쓰는 규칙. 규칙 자체는 spec/koguma.yaml에 있고 여기서는 그 procedure를 부른다.
 // 에픽과 task를 만드는 코드, N을 세는 코드는 여기 한 곳에만 둔다(NFR-16).
 import type { DatabaseSync } from 'node:sqlite';
 import { KogumaError, minutesBetween, openBoard } from './db.ts';
@@ -190,7 +190,7 @@ export function leftCount(ctx: Ctx): number { return num(spec(ctx, 'left_count')
 
 export function settleLeft(ctx: Ctx): number { return num(spec(ctx, 'settle_left'), 'n'); }
 
-// ---- 도착 처리 (docs/contract.md 7.3) ----
+// ---- 도착 처리 ----
 /** 도착 처리의 결과. verdictObject가 판정 객체로 만든다. */
 export interface Arrived {
   verdict: Verdict;
@@ -241,7 +241,7 @@ export function touchTaskSession(ctx: Ctx, taskId: number, sessionId: string): v
   spec(ctx, 'touch_task_session', { task_id: taskId, session_id: sessionId });
 }
 
-/** 판정 객체의 공통 부분(docs/contract.md 7.2). */
+/** 판정 객체의 공통 부분. */
 export function verdictObject(ctx: Ctx, sessionId: string | null, arrived: Arrived): VerdictObject {
   const s = getSession(ctx.db, sessionId);
   return {

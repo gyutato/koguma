@@ -1,4 +1,4 @@
-// 편집용 op. 정리 대화와 사용자만 부른다(docs/contract.md 5.4). 작업 세션용 skill은 이 명령들을 알려 주지 않는다.
+// 편집용 op. 정리 대화와 사용자만 부른다(spec/koguma.yaml의 flows). 작업 세션용 skill은 이 명령들을 알려 주지 않는다.
 // 규칙은 명세(spec/koguma.yaml)에 있다. 여기서는 인자를 넘기고 결과의 모양을 만든다.
 import type { DatabaseSync } from 'node:sqlite';
 import { KogumaError } from '../db.ts';

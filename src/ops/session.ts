@@ -1,4 +1,4 @@
-// hook의 판정과 작업 세션이 부르는 op. 기준: docs/contract.md 5.2절, 5.3절, 7절.
+// hook의 판정과 작업 세션이 부르는 op. 규칙은 spec/koguma.yaml에 있다.
 // 규칙은 명세(spec/koguma.yaml)에 있다. 여기서는 인자를 넘기고 결과의 모양을 만든다.
 import type { DatabaseSync } from 'node:sqlite';
 import { KogumaError, minutesBetween } from '../db.ts';

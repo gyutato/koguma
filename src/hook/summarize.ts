@@ -1,4 +1,4 @@
-// 하다 만 채 떠난 task의 다음 행동을 채운다(docs/contract.md 10.4). Stop hook이 떼어 띄운 process에서 돈다.
+// 하다 만 채 떠난 task의 다음 행동을 채운다. Stop hook이 떼어 띄운 process에서 돈다.
 // 이 머신에 남은 마지막 응답(없으면 transcript의 끝)을 claude -p에 넘겨 두 줄을 받고, op task.autonext로 적는다.
 import { execFile } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';

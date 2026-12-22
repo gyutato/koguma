@@ -1,4 +1,4 @@
-// 읽기 op: view, show, trail, count, where. 기준: docs/contract.md 5.1절, 6절.
+// 읽기 op: view, show, trail, count, where.
 // view는 보드 화면이 읽는 유일한 것이므로 필드의 이름과 모양을 계약 6절과 똑같이 둔다(type은 src/types.ts의 View).
 import type { DatabaseSync } from 'node:sqlite';
 import { KogumaError, minutesBetween, rev } from '../db.ts';

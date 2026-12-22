@@ -1,7 +1,7 @@
 // 명세 파일과 실행기. 명세의 규칙이 맞는지는 다른 테스트가 op를 통해 본다. 여기서는 틀이 지켜지는지만 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { loadSpec, SPEC_FILE, validate } from '../src/spec/load.ts';
@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ask, moveSql, run, SpecError } from '../src/spec/engine.ts';
 import type { Spec } from '../src/spec/engine.ts';
 import { ops, perform } from '../src/client.ts';
+import { help, intro } from '../src/spec/guide.ts';
 import { World } from '../src/spec/world.ts';
 import { fmtId } from '../src/board.ts';
 import { host, now } from '../src/db.ts';
@@ -277,4 +278,19 @@ test('id의 앞 글자와 글자 수가 명세의 view와 같다', () => {
   const limit = rows('SELECT field, max FROM limits'), long = '가'.repeat(300), cut = parseSummary(`다음: ${long}\n이유: ${long}`);
   assert.equal([...cut?.next_step ?? ''].length, limit.get('next_step'));
   assert.equal([...cut?.next_why ?? ''].length, limit.get('next_why'));
+});
+
+test('koguma --help는 칠 수 있는 op와 진입을 빠짐없이 내고, koguma spec은 명세와 scenario를 모두 가리킨다', () => {
+  const spec = loadSpec(), text = help(spec);
+  for (const [name, op] of Object.entries(spec.ops ?? {})) {
+    const line = `koguma ${name.replace('.', ' ')}`;
+    if (line.startsWith('koguma hook ')) continue;
+    for (const f of op.forms) assert.ok(text.split('\n').includes(`${line} ${f}`.trimEnd()), line);
+    assert.ok(text.includes(op.does), name);
+  }
+  for (const t of Object.values(spec.triggers ?? {})) if (t.does !== undefined) assert.ok(text.includes(t.does));
+  assert.match(text, /koguma epic edit .*\n.*\n    부르는 쪽: 직접 입력뿐/);
+  const top = intro();
+  assert.ok(top.includes(SPEC_FILE));
+  for (const f of readdirSync(join(dirname(SPEC_FILE), 'scenarios'))) assert.ok(top.includes(f), f);
 });

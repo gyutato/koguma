@@ -52,19 +52,23 @@ export async function main(argv: string[]): Promise<void> {
   if (first === 'watch') return watch();
   if (first === 'spec' && second === 'run') {
     const { _: [file], json, full } = parse(argv.slice(2));
-    if (!file) { console.log('koguma spec run <scenario 파일> [--full] [--json]'); process.exitCode = 1; return; }
+    if (!file) { console.log('scenario 파일을 주십시오. 있는 것: koguma spec'); process.exitCode = 1; return; }
     try {
       const [{ loadSpec, parseScenario }, { World, reportText }] = [await import('./spec/load.ts'), await import('./spec/world.ts')];
       const scenario = parseScenario(readFileSync(file, 'utf8')), world = new World(loadSpec());
       const reports = await world.play(scenario.steps);
       if (json) console.log(JSON.stringify({ title: scenario.title, reports, tables: Object.fromEntries([...world.tables()].map(([t, { rows }]) => [t, rows])) }, null, 2));
-      else console.log([scenario.title, ...reports.map((r, i) => reportText(world.spec, r, i + 1, !!full))].join('\n\n'));
+      else console.log([scenario.title, (await import('./spec/guide.ts')).REPORT_LEGEND, ...reports.map((r, i) => reportText(world.spec, r, i + 1, !!full))].join('\n\n'));
     } catch (e) { console.log(`scenario를 돌리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`); process.exitCode = 1; }
     return;
   }
   // simulator(ink). 저장소를 열기 전에 갈라져 실제 보드는 읽지도 않는다
   if (first === 'spec' && second === 'sim') {
     process.exitCode = await (await import('./tui/sim/main.ts')).run(parse(argv.slice(2)));
+    return;
+  }
+  if (first === 'spec' && (!second || second === 'help' || second === '--help')) {
+    console.log((await import('./spec/guide.ts')).intro());
     return;
   }
   if (first === 'spec') {
@@ -85,11 +89,11 @@ export async function main(argv: string[]): Promise<void> {
       });
       return;
     }
-    const reg = await ops();
     if (!first || first === 'help' || first === '--help') {
-      console.log('koguma: ' + Object.keys(reg).sort().join(', ') + ', hook session-start|prompt|stop|interrupt|session-end|summarize, watch, board, spec');
+      console.log((await import('./spec/guide.ts')).help((await import('./spec/load.ts')).loadSpec()));
       return;
     }
+    const reg = await ops();
     const { name, args } = resolve(argv, reg);
     const result = await call(name, args);
     // name은 위에서 reg에 있는 것을 확인했다

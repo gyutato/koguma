@@ -1,4 +1,4 @@
-// 보드 전체를 파일로 내보내고 다시 가져온다(FR-13, docs/contract.md 5.4). 저장 위치를 옮길 수 있게 하는 것이 목적이다.
+// 보드 전체를 파일로 내보내고 다시 가져온다(FR-13). 저장 위치를 옮길 수 있게 하는 것이 목적이다.
 // local.db(세션의 cwd, transcript 경로)는 이 머신에만 두므로 넣지 않는다(NFR-20).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

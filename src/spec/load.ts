@@ -66,8 +66,8 @@ function each<T>(at: string, v: unknown, read: (at: string, x: unknown) => T): R
 const optList = (at: string, key: string, v: unknown): string[] => (v === undefined ? [] : list(at, key, v));
 
 function opDecl(at: string, v: unknown): OpDecl {
-  const f = fields(at, v, ['runs', 'forms', 'outside']);
-  return { runs: list(at, 'runs', f('runs')), forms: list(at, 'forms', f('forms')), outside: f('outside') === true };
+  const f = fields(at, v, ['does', 'runs', 'forms', 'outside']);
+  return { does: str(at, 'does', f('does')), runs: list(at, 'runs', f('runs')), forms: list(at, 'forms', f('forms')), outside: f('outside') === true };
 }
 
 function portDecl(at: string, v: unknown): PortDecl {
@@ -81,7 +81,7 @@ function portDecl(at: string, v: unknown): PortDecl {
 }
 
 function triggerDecl(at: string, v: unknown): TriggerDecl {
-  const f = fields(at, v, ['actor', 'entry', 'direct', 'input', 'env', 'answer', 'by']), input = f('input') ?? [];
+  const f = fields(at, v, ['actor', 'entry', 'direct', 'input', 'env', 'answer', 'by', 'does']), input = f('input') ?? [];
   const out: TriggerDecl = {
     actor: str(at, 'actor', f('actor')), entry: optList(at, 'entry', f('entry')), direct: f('direct') === true,
     input: isArray(input) ? input : bad(at, 'input은 목록이어야 합니다'), env: dict(at, 'env', f('env') ?? {}),
@@ -89,6 +89,7 @@ function triggerDecl(at: string, v: unknown): TriggerDecl {
   if (out.input.length && out.input.length !== out.entry.length) bad(at, 'input은 entry마다 하나씩이어야 합니다');
   if (f('answer') !== undefined) out.answer = str(at, 'answer', f('answer'));
   if (f('by') !== undefined) out.by = str(at, 'by', f('by'));
+  if (f('does') !== undefined) out.does = str(at, 'does', f('does'));
   return out;
 }
 

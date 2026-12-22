@@ -1,4 +1,4 @@
-// 처음 채우기의 재료(docs/contract.md 8절, 여정 1). 이 머신의 최근 Claude Code transcript 목록을 폴더별로 묶는다.
+// 처음 채우기의 재료(여정 1). 이 머신의 최근 Claude Code transcript 목록을 폴더별로 묶는다.
 // 보드에 아무것도 쓰지 않고, 첫 입력은 앞 80자만 돌려준다.
 import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import type { Dirent } from 'node:fs';

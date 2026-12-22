@@ -51,34 +51,13 @@ plugin과 marketplace, `~/.local/bin/koguma` link(이 저장소의 `dist/bin/kog
 | `$KOGUMA_HOME/hook.log` | hook과 요약이 실패한 기록. 512KB를 넘으면 `hook.log.old`로 넘깁니다. |
 | `$KOGUMA_HOME/summarize/` | 요약용 `claude -p`가 도는 빈 폴더. |
 
-## 명령 요약
+## 명령과 규칙
 
-보기:
+- `koguma board`: 보드를 terminal 전체 화면으로 봅니다.
+- `koguma --help`: 명령마다 인자, 하는 일, 부르는 쪽.
+- `koguma spec`: 규칙의 명세가 있는 곳, 명세를 검사하고 돌려 보는 방법.
 
-| 명령 | 하는 일 |
-|---|---|
-| `koguma board` | 보드를 terminal 전체 화면으로 봅니다. 읽기 전용이고 `q`로 나갑니다. |
-| `koguma show` | 보드 전체를 글로 봅니다(지금 하는 일, 최근 전환, 하다 만 task와 돌아가는 명령, 칸별 에픽). |
-| `koguma count` | 정리할 것의 수. Claude Code statusline에 넣어 늘 보이게 합니다(연결 방법은 추후 안내). |
-| `koguma trail` | 최근 전환과 이유. |
-| `koguma where T` | task로 돌아가는 방법과 다음 행동. |
-| `koguma view` | 화면용 JSON. 보드 전체가 들어 있습니다. |
-
-정리할 때(사용자, 또는 `/koguma:sort`):
-
-| 명령 | 하는 일 |
-|---|---|
-| `koguma epic add --project P --title .. --done-when ..` | 에픽 만들기. |
-| `koguma task add --epic E --title ..` | task 만들기. |
-| `koguma task set T --state done\|drop\|park\|todo` | task 상태 바꾸기. `park`는 `--resume-when`이 필요합니다. |
-| `koguma epic edit E ..` · `task edit T ..` | 제목, 끝의 조건, 다음 행동 고치기. |
-| `koguma proposal adopt\|dump\|drop R` | 제안함 처리. |
-| `koguma dump add ".."` | 끝이 없는 일을 덤프 칸에. |
-| `koguma sort queue` · `seed candidates` | 정리 대화의 재료. |
-| `koguma settings get` · `settings set K V` | 설정. |
-| `koguma export [파일]` · `import <파일>` | 원본 내보내기와 들여오기. |
-
-`koguma session bind`, `switch reason`, `task done|park|next`, `epic done`처럼 `--session`을 받는 명령은 작업 세션의 agent가 규칙에 따라 부릅니다. `koguma hook <이름>`은 plugin의 hook이 부릅니다. 전체 목록은 `koguma --help`, 입출력은 `docs/contract.md` 5절에 있습니다.
+koguma의 규칙(상태 전이, 조건, 효과)은 `spec/koguma.yaml` 한 곳에 SQL로 적혀 있고, koguma는 그 파일을 실행합니다. `--help`도 그 파일에서 만들어지므로 여기에 명령을 따로 옮겨 적지 않습니다.
 
 ## 세션에서 일어나는 일
 
@@ -132,7 +111,7 @@ KOGUMA_HOME=/tmp/kg claude --plugin-dir plugin        # plugin을 붙여 세션 
 
 | 경로 | 내용 |
 |---|---|
-| `bin/`, `src/` | CLI와 op(TypeScript). hook과 CLI는 npm package 없이 `node:sqlite`만 씁니다. |
+| `bin/`, `src/` | CLI와 op(TypeScript). hook과 CLI가 쓰는 npm package는 명세를 읽는 `yaml` 하나이고, 저장은 `node:sqlite`가 합니다. |
 | `src/hook/` | hook 진입(`main.ts`), 판정을 문맥으로 바꾸는 `render.ts`, 다음 행동 요약(`summarize.ts`). |
 | `src/tui/` | `koguma board`의 terminal 화면(ink, React). |
 | `test/` | node:test. 보드 화면은 `test/tui/`. |
@@ -140,4 +119,6 @@ KOGUMA_HOME=/tmp/kg claude --plugin-dir plugin        # plugin을 붙여 세션 
 | `scripts/` | build(`build.sh`), 설치와 제거. `old-app.sh`는 둘이 함께 쓰는 예전 앱 치우기입니다. |
 | `build/` | `npm run build`와 `npm test`의 출력. git에 넣지 않습니다. |
 | `dist`, `.dist-*` | 설치본. `dist`는 `install.sh`가 만든 `.dist-*` 중 하나를 가리키는 symlink입니다. git에 넣지 않습니다. |
-| `docs/contract.md` | 모듈 사이의 계약. |
+| `spec/` | 명세(`koguma.yaml`)와 본보기 scenario(`scenarios/`). |
+| `src/spec/` | 명세의 실행기, 검사, simulator의 바탕. |
+| `docs/proposal/` | 제안서. 무엇을 왜 만드는지. |

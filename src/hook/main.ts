@@ -1,4 +1,4 @@
-// Claude Code hook의 진입. 기준: docs/contract.md 10절.
+// Claude Code hook의 진입. 무엇이 언제 불리는지는 spec/koguma.yaml의 triggers와 flows에 있다.
 // runHook(name, stdinText)는 Claude Code에 돌려줄 문자열을 돌려준다. 무슨 일이 있어도 예외를 밖으로 내지 않는다:
 // 실패하면 hook.log에 남기고 빈 문자열을 돌려준다(NFR-12. exit 2는 사용자의 입력을 막으므로 cli.js가 언제나 0으로 끝낸다).
 import { execFileSync, spawn } from 'node:child_process';

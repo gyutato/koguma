@@ -1,4 +1,4 @@
-// 판정 객체(verdict)를 agent에게 넘기는 문맥으로 바꾼다. 기준: docs/contract.md 7.5절, 10.5절, 제안서 W3.
+// 판정 객체(verdict)를 agent에게 넘기는 문맥으로 바꾼다. 기준: 제안서 W3.
 // hook은 사실과 그 세션 id가 채워진 명령만 넘긴다. 사용자에게 하는 말은 agent가 답변 안에서 한다(Q-17).
 // 문맥은 transcript에 쌓이므로 짧게 쓴다. 보드 목록은 unbound의 첫 입력에만 싣는다.
 import { readFileSync } from 'node:fs';

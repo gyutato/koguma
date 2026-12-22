@@ -1,4 +1,4 @@
-// koguma의 type. 실행 코드는 없다(import type으로만 쓴다). 기준: docs/contract.md 3절(표), 4절(op), 6절(view), 7.2절(판정 객체).
+// koguma의 type. 실행 코드는 없다(import type으로만 쓴다). 표는 src/schema.sql, op와 규칙은 spec/koguma.yaml이 기준이다.
 // 보드 화면은 View와 그 안의 type을 여기서 import한다.
 import type { DatabaseSync } from 'node:sqlite';
 import type { Env, Spec } from './spec/engine.ts';

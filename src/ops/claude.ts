@@ -1,4 +1,4 @@
-// Claude Code와의 연결에 [C]가 더하는 op. 기준: docs/contract.md 10절(10.4, 10.6).
+// Claude Code와의 연결에 [C]가 더하는 op.
 // local.* 와 summary.targets는 이 머신의 local.db를 쓰므로 local: true다.
 import type { DatabaseSync } from 'node:sqlite';
 import { KogumaError } from '../db.ts';

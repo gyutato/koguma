@@ -27,12 +27,13 @@
 #
 # 부르는 쪽 (실행기는 모른다. 검사와 simulator가 읽는다)
 #   명령 줄은 CLI에 치는 것과 같은 글이다: <묶음> <동작> <위치 인자> --옵션 값. <..>는 그때그때 달라지는 값, [..]는 있을 수도 없을 수도 있는 것이다.
-#   ops: 이름: {runs: [이 op가 직접 부르는 procedure 전부], forms: [부르는 꼴. op 이름을 뺀 명령 줄], outside: true(DB 밖의 파일을 읽고 쓰는 op. 검사가 표본에서 부르지 않는다)}
+#   ops: 이름: {does: 하는 일 한 줄(koguma --help에 나온다), runs: [이 op가 직접 부르는 procedure 전부], forms: [부르는 꼴. op 이름을 뺀 명령 줄], outside: true(DB 밖의 파일을 읽고 쓰는 op. 검사가 표본에서 부르지 않는다)}
 #     여기 없는 op와 runs에 없는 procedure는 실행이 거절된다. forms를 다 불러 보면 runs의 procedure가 빠짐없이 나와야 한다.
 #   ports: SQL이 아닌 것. in(받는 값), out(돌려주는 값), adapter(실제 구현),
 #     text: {of: op, export: 함수, with: [둘째 인자]} 그 op의 결과를 글로 바꾸는 port다. 검사가 adapter의 함수를 불러 실제 글을 얻는다
 #   triggers: 일의 출발점의 닫힌 목록. actor(일으키는 쪽), entry(process의 진입: hook <이름>, CLI의 첫 낱말, 설치 script),
 #     direct: true는 사용자가 명령을 직접 친 것이다. 다른 출발점과 구분해 "계기가 직접 입력뿐인 것"을 계산한다
+#     does: CLI의 낱말로 시작하는 출발점이 하는 일 한 줄(koguma --help에 나온다)
 #     input: entry마다 hook이 stdin으로 받는 JSON, env: hook process의 환경 변수. '<칸>'은 일으킬 때 채우는 값, '[<칸>]'은 없을 수도 있는 값이다
 #     answer: 이 출발점이 도는 동안 바깥(claude -p)이 돌려주는 글, by: process의 진입이 없는 출발점을 일으키는 명령 줄
 #     simulator는 이것으로 실제 hook을 부른다. entry가 hook이 아니고 by도 없으면 flow의 op를 위에서부터 부른다
@@ -1622,17 +1623,18 @@ sim:
 
 ops:
   # hook과 요약 process가 부르는 것
-  hook.prompt: {runs: [hook_prompt], forms: ['--session-id <S> [--host <host>] [--spawned] [--parent-session-id <P>] [--sort]']}
-  hook.stop: {runs: [hook_stop], forms: ['--session-id <S>']}
-  session.continue: {runs: [session_continue], forms: ['--session-id <S> --previous-session-id <P>']}
-  task.autonext: {runs: [task_autonext], forms: ['--task <task> --next-step <글> [--session-id <S>] [--next-why <글>]']}
-  summary.targets: {runs: [], forms: ['[--task <task>]']}
-  local.session: {runs: [], forms: ['--session-id <S> [--cwd <폴더>] [--transcript-path <파일>]']}
-  local.hook: {runs: [], forms: ['--session-id <S> [--pid <pid>] [--spawned <0이나 1>] [--parent-session-id <P>] [--board-sent <0이나 1>] [--last-message <글>] [--end-reason <글>] [--summarized-for <시각>]']}
-  local.cleared: {runs: [], forms: ['--session-id <S> --pid <pid>']}
+  hook.prompt: {does: '입력 하나를 판정한다(이어서, 전환, 돌아옴, 연결 없음 등)', runs: [hook_prompt], forms: ['--session-id <S> [--host <host>] [--spawned] [--parent-session-id <P>] [--sort]']}
+  hook.stop: {does: '세션의 응답이 끝난 것을 적는다', runs: [hook_stop], forms: ['--session-id <S>']}
+  session.continue: {does: '/clear로 바뀐 세션 id에 이전 세션의 자리를 옮긴다', runs: [session_continue], forms: ['--session-id <S> --previous-session-id <P>']}
+  task.autonext: {does: '하다 만 task의 다음 행동에 요약한 것을 적는다', runs: [task_autonext], forms: ['--task <task> --next-step <글> [--session-id <S>] [--next-why <글>]']}
+  summary.targets: {does: '다음 행동을 요약할 task의 목록', runs: [], forms: ['[--task <task>]']}
+  local.session: {does: '세션의 작업 폴더와 transcript 경로를 이 머신에 적는다', runs: [], forms: ['--session-id <S> [--cwd <폴더>] [--transcript-path <파일>]']}
+  local.hook: {does: 'hook이 쓰는 세션 상태를 이 머신에 적는다', runs: [], forms: ['--session-id <S> [--pid <pid>] [--spawned <0이나 1>] [--parent-session-id <P>] [--board-sent <0이나 1>] [--last-message <글>] [--end-reason <글>] [--summarized-for <시각>]']}
+  local.cleared: {does: '방금 /clear로 끝난 이전 세션을 찾는다', runs: [], forms: ['--session-id <S> --pid <pid>']}
 
   # 작업 세션이 부르는 것
   session.bind:
+    does: '세션을 task에 연결하거나, 새 일을 제안함에 적거나, 보드와 무관하다고 표시한다'
     runs: [session_bind]
     forms:
       - --session <S> --task <task> [--by <누가>]
@@ -1640,15 +1642,16 @@ ops:
       - --session <S> --off-board --propose <글> [--by <누가>]
       - --session <S> --unrelated
       - --session <S> --tidy
-  switch.reason: {runs: [switch_reason], forms: ['<글> --session <S> [--source <어떻게>]', '--session <S> --source none']}
-  task.next: {runs: [task_next], forms: ['<글> --session <S> [--why <글>]']}
-  task.done: {runs: [task_done], forms: ['--session <S>']}
-  task.park: {runs: [task_park], forms: ['--session <S> --next <글> --resume-when <글> [--why <글>]']}
-  propose: {runs: [propose], forms: ['<글> [--session <S>] [--epic <epic>] [--kind <종류>]']}
+  switch.reason: {does: '다른 일로 넘어온 이유를 적는다', runs: [switch_reason], forms: ['<글> --session <S> [--source <어떻게>]', '--session <S> --source none']}
+  task.next: {does: '연결된 task의 다음 행동을 적는다', runs: [task_next], forms: ['<글> --session <S> [--why <글>]']}
+  task.done: {does: '연결된 task를 끝낸다', runs: [task_done], forms: ['--session <S>']}
+  task.park: {does: '연결된 task를 다음 행동과 다시 올 계기를 적고 내려놓는다', runs: [task_park], forms: ['--session <S> --next <글> --resume-when <글> [--why <글>]']}
+  propose: {does: '할 일을 제안함에 적는다', runs: [propose], forms: ['<글> [--session <S>] [--epic <epic>] [--kind <종류>]']}
 
   # 세션이 부르는 꼴과 사용자가 부르는 꼴이 다른 procedure를 돌리는 것
-  epic.done: {runs: [epic_done, epic_done_session], forms: ['<epic>', '--session <S>']}
+  epic.done: {does: '에픽을 끝낸다. 세션이 부르면 연결된 에픽이고, 다 쪼갠 에픽의 task가 모두 닫혔을 때만 된다', runs: [epic_done, epic_done_session], forms: ['<epic>', '--session <S>']}
   proposal.adopt:
+    does: '제안을 에픽이나 task로 채택한다'
     runs: [proposal_adopt, proposal_adopt_session]
     forms:
       - <proposal> --as epic --project <project> --done-when <글> [--title <글>] [--task-title <글>] [--purpose <글>]
@@ -1657,36 +1660,36 @@ ops:
       - <proposal> --session <S> [--project <project>] [--done-when <글>] [--title <글>] [--task-title <글>]
 
   # 편집용
-  project.add: {runs: [project_add], forms: [<새 이름>]}
-  project.archive: {runs: [project_archive], forms: [<project>]}
-  epic.add: {runs: [epic_add], forms: ['--project <project> --title <글> --done-when <글> [--purpose <글>] [--status <칸>]']}
-  epic.edit: {runs: [epic_edit], forms: ['<epic> [--title <글>] [--done-when <글>] [--purpose <글>] [--project <project>] [--split-done yes]']}
-  epic.move: {runs: [epic_move], forms: ['<epic> --status <칸>']}
-  epic.drop: {runs: [epic_drop], forms: [<epic>]}
-  epic.delete: {runs: [epic_delete], forms: [<epic>]}
-  task.add: {runs: [task_add], forms: ['--epic <epic> --title <글> [--next <글>] [--why <글>]']}
-  task.edit: {runs: [task_edit], forms: ['<task> [--title <글>] [--resume-when <글>] [--epic <epic>] [--next <글>] [--why <글>]']}
-  task.set: {runs: [task_set], forms: ['<task> --state <상태> [--resume-when <글>] [--next <글>] [--why <글>]']}
-  task.delete: {runs: [task_delete], forms: [<task>]}
-  proposal.dump: {runs: [proposal_dump], forms: [<proposal>]}
-  proposal.drop: {runs: [proposal_drop], forms: [<proposal>]}
-  dump.add: {runs: [dump_add], forms: [<글>]}
-  dump.remove: {runs: [dump_remove], forms: [<dump>]}
-  dump.propose: {runs: [dump_propose], forms: ['<dump> <글>']}
-  settings.set: {runs: [settings_set], forms: ['<설정> <값>']}
+  project.add: {does: '프로젝트를 만든다', runs: [project_add], forms: [<새 이름>]}
+  project.archive: {does: '닫히지 않은 에픽이 없는 프로젝트를 보관한다', runs: [project_archive], forms: [<project>]}
+  epic.add: {does: '에픽을 만든다', runs: [epic_add], forms: ['--project <project> --title <글> --done-when <글> [--purpose <글>] [--status <칸>]']}
+  epic.edit: {does: '에픽의 제목, 끝의 조건, 목적, 프로젝트, 다 쪼갰다는 표시를 고친다', runs: [epic_edit], forms: ['<epic> [--title <글>] [--done-when <글>] [--purpose <글>] [--project <project>] [--split-done yes]']}
+  epic.move: {does: '시작하지 않은 에픽을 todo와 backlog 사이에서 옮긴다', runs: [epic_move], forms: ['<epic> --status <칸>']}
+  epic.drop: {does: '에픽을 버린다', runs: [epic_drop], forms: [<epic>]}
+  epic.delete: {does: '에픽과 그 task, 전환 기록을 지운다', runs: [epic_delete], forms: [<epic>]}
+  task.add: {does: 'task를 만든다', runs: [task_add], forms: ['--epic <epic> --title <글> [--next <글>] [--why <글>]']}
+  task.edit: {does: 'task의 제목, 다시 올 계기, 에픽, 다음 행동을 고친다', runs: [task_edit], forms: ['<task> [--title <글>] [--resume-when <글>] [--epic <epic>] [--next <글>] [--why <글>]']}
+  task.set: {does: 'task의 상태를 바꾼다(done, drop, park, todo). park에는 --resume-when이 필요하다', runs: [task_set], forms: ['<task> --state <상태> [--resume-when <글>] [--next <글>] [--why <글>]']}
+  task.delete: {does: 'task와 그 전환 기록을 지운다', runs: [task_delete], forms: [<task>]}
+  proposal.dump: {does: '제안을 덤프로 옮긴다', runs: [proposal_dump], forms: [<proposal>]}
+  proposal.drop: {does: '제안을 버린다', runs: [proposal_drop], forms: [<proposal>]}
+  dump.add: {does: '끝이 없는 일을 덤프에 적는다', runs: [dump_add], forms: [<글>]}
+  dump.remove: {does: '덤프 항목을 지운다', runs: [dump_remove], forms: [<dump>]}
+  dump.propose: {does: '덤프 항목에서 끝이 있는 일 하나를 떼어 제안함에 적는다', runs: [dump_propose], forms: ['<dump> <글>']}
+  settings.set: {does: '설정 값을 바꾼다', runs: [settings_set], forms: ['<설정> <값>']}
 
   # 읽기만 하는 것
-  view: {runs: [], forms: ['']}
-  show: {runs: [], forms: ['']}
-  trail: {runs: [], forms: ['[--limit <수>]']}
-  count: {runs: [], forms: ['']}
-  where: {runs: [], forms: [<task>]}
-  sort.queue: {runs: [], forms: ['']}
-  settings.get: {runs: [], forms: ['']}
-  seed.candidates: {runs: [], forms: ['[--root <폴더>] [--days <수>]'], outside: true}
-  init: {runs: [], forms: ['']}
-  export: {runs: [], forms: ['[<파일>]'], outside: true}
-  import: {runs: [], forms: [<파일>], outside: true}
+  view: {does: '보드 전체를 화면용 JSON으로 낸다', runs: [], forms: ['']}
+  show: {does: '보드 전체를 글로 낸다', runs: [], forms: ['']}
+  trail: {does: '최근 전환과 이유', runs: [], forms: ['[--limit <수>]']}
+  count: {does: '정리할 것의 수. Claude Code statusline에 넣어 쓸 수 있다', runs: [], forms: ['']}
+  where: {does: 'task로 돌아가는 명령과 다음 행동', runs: [], forms: [<task>]}
+  sort.queue: {does: '정리 대화가 하나씩 보여 줄 것의 차례', runs: [], forms: ['']}
+  settings.get: {does: '설정 전부', runs: [], forms: ['']}
+  seed.candidates: {does: '처음 채우기의 재료. 최근 transcript를 폴더별로 묶는다', runs: [], forms: ['[--root <폴더>] [--days <수>]'], outside: true}
+  init: {does: '저장소가 없으면 만들고 schema의 판을 낸다', runs: [], forms: ['']}
+  export: {does: '보드 원본을 파일로 내보낸다. 파일을 주지 않으면 화면에 낸다', runs: [], forms: ['[<파일>]'], outside: true}
+  import: {does: '내보낸 파일을 빈 보드에 들여온다', runs: [], forms: [<파일>], outside: true}
 
 ports:
   detect_spawn: {in: [env, process_table, claude_session_file], out: [spawned, parent_session_id], adapter: src/hook/main.ts}
@@ -1749,9 +1752,9 @@ triggers:
     input: [{session_id: <S>, reason: <끝난 까닭>, background_tasks: [{status: '[<도는 작업>]'}]}]
   summarize: {actor: system, entry: [hook summarize], input: [{}], answer: '[<요약>]'}
   time_passes: {actor: clock}
-  board_open: {actor: user, entry: [board]}
-  rev_watch: {actor: user, entry: [watch]}
-  spec_query: {actor: user, entry: [spec]}
+  board_open: {actor: user, entry: [board], does: '보드를 terminal 전체 화면으로 본다. 읽기 전용이고 q로 나간다'}
+  rev_watch: {actor: user, entry: [watch], does: '보드가 바뀔 때마다 rev를 한 줄씩 낸다'}
+  spec_query: {actor: user, entry: [spec], does: '규칙의 명세를 보고, 검사하고, 돌려 본다'}
   install: {actor: user, entry: [scripts/install.sh]}
   manual: {actor: user, entry: [op], direct: true}
 

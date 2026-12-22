@@ -17,11 +17,11 @@ export interface Step {
 }
 export interface Procedure { params?: string[]; steps: Step[] }
 /** 부르는 쪽의 선언. 실행기는 읽지 않는다. 의미는 명세의 머리에 있다 */
-export interface OpDecl { runs: string[]; forms: string[]; outside: boolean }
+export interface OpDecl { does: string; runs: string[]; forms: string[]; outside: boolean }
 export interface PortDecl { in: string[]; out: string[]; adapter: string; text?: { of: string; export: string; with: unknown[] } }
 export interface TriggerDecl {
   actor: string; entry: string[]; direct: boolean;
-  input: unknown[]; env: Record<string, string>; answer?: string; by?: string;
+  input: unknown[]; env: Record<string, string>; answer?: string; by?: string; does?: string;
 }
 export interface FlowStep {
   if?: string;

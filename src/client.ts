@@ -1,4 +1,4 @@
-// 저장소 층. 보드 화면, CLI, hook은 call(op, args)만 부른다(docs/contract.md 4절).
+// 저장소 층. 보드 화면, CLI, hook은 call(op, args)만 부른다.
 // 지금은 같은 process 안에서 src/ops/*.ts(build 뒤 dist/src/ops/*.js)를 부른다. 원본을 옮길 때는 이 파일만 바꾼다.
 import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
