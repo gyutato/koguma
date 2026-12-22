@@ -65,7 +65,7 @@ const rgbOf = (c: Cell, k: 'fg' | 'bg'): Rgb => {
 };
 const asRgb = (hex: string | undefined) => { const [r, g, b] = hexRgb(hex ?? '#000000'); return `rgb(${r},${g},${b})`; };
 
-test('fixture 4 x 폭 7 x 높이 5 x theme 3: 폭과 높이를 넘지 않고, dark와 light는 fg 없는 글자가 0, 줄마다 칸의 폭 합은 cols', () => {
+test('fixture 5 x 폭 7 x 높이 5 x theme 3: 폭과 높이를 넘지 않고, dark와 light는 fg 없는 글자가 0, 줄마다 칸의 폭 합은 cols', () => {
   let n = 0;
   for (const name of FIXTURES) {
     const v = fixture(name, NOW);
@@ -87,7 +87,7 @@ test('fixture 4 x 폭 7 x 높이 5 x theme 3: 폭과 높이를 넘지 않고, da
       }
     }
   }
-  assert.equal(n, 4 * 7 * 5 * 3);
+  assert.equal(n, 5 * 7 * 5 * 3);
 });
 
 test('focus, 고른 항목, scroll, 좁은 화면의 TRAIL, toast, 닿지 못함에서도 폭과 높이와 fg를 지킨다', () => {
@@ -111,10 +111,10 @@ test('focus, 고른 항목, scroll, 좁은 화면의 TRAIL, toast, 닿지 못함
   }
 });
 
-test('배치(typical 120x40, rail): 제목 띠, 구역 머리 띠, 정리할 것의 세 열, 에픽 열, 접힌 표, TRAIL, 도움말 띠', () => {
-  const out = strip(draw(fixture('typical', NOW), 120, 40, dark));
+test('배치(typical 120x41, rail): 제목 띠, 구역 머리 띠, 정리할 것의 세 열, 에픽 열, 접힌 표, TRAIL, 도움말 띠', () => {
+  const out = strip(draw(fixture('typical', NOW), 120, 41, dark));
   const ls = lines(out);
-  assert.equal(ls.length, 40);
+  assert.equal(ls.length, 41);
   // 제목 띠: 지금 있는 자리와 경과, 오른쪽에 정리할 것의 수와 갱신 상태. 내역 줄(하다 만 2 · 제안 1 …)은 없다
   assert.match(ls[0]!, /^ KOGUMA {4}지금 {2}ledger \/ 정산 대사 쿼리 고치기 {2}· 12m째 +정리할 것 03 {4}● LIVE {3}\d\d:\d\d $/);
   assert.doesNotMatch(out, /하다 만 \d|오래 둔/);
@@ -132,7 +132,7 @@ test('배치(typical 120x40, rail): 제목 띠, 구역 머리 띠, 정리할 것
   assert.match(out, /^ DOING {2}착수한 에픽 +03 │/m);
   assert.match(out, /^ ledger {2}월말 정산 자동화 +│ wiki {2}팀 위키 다시 쓰기 +│/m);
   assert.match(out, /^ 끝의 조건 {2}월말 대사가/m);
-  assert.match(out, /^ 끝냄 1 {2}남음 3 ─+ │ 끝냄 0 {2}남음 1 ─+ │/m);
+  assert.match(out, /^ 끝의 조건 {2}월말 대사가.*\n +│ +│\n ██ ⣿⣿ ⣿⣿ ⣿⣿ {2}끝냄 1 {2}남음 3 ─+ │ ⣿⣿ {2}끝냄 0 {2}남음 1 ─+ │/m, '끝의 조건 아래 빈 줄, 그 아래 진척 줄');
   assert.doesNotMatch(out, /━|쪼개는 중|1\/4/);
   assert.match(out, /^ DONE {2}지금 정산 흐름 파악 +│ OPEN {2}용어집 초안/m);
   assert.match(out, /^ NOW {3}정산 대사 쿼리 고치기/m);
@@ -175,7 +175,7 @@ test('높이 배분: 넓은 화면은 왼쪽이 접힌 채로 다 들어가면 r
   const kinds = (name: (typeof FIXTURES)[number], sizes: Array<[number, number]>) =>
     sizes.map(([c, r]) => { const p = placementOf(fixture(name, NOW), c, r); return `${c}x${r} ${p.kind} ${p.detail} ${p.air ? 'air' : '-'}`; });
   assert.deepEqual(kinds('typical', [[120, 40], [140, 45], [160, 50], [120, 30], [120, 24], [80, 40], [99, 40]]), [
-    '120x40 rail 0 air',
+    '120x40 rail 1 -',
     '140x45 rail 2 air',
     '160x50 rail 2 air',
     '120x30 band 0 air',
@@ -195,9 +195,9 @@ test('높이 배분: 넓은 화면은 왼쪽이 접힌 채로 다 들어가면 r
   assert.ok(rail);
   // 머리 아래 빈 줄은 펼침보다 먼저: 빈 줄을 둔 채 펼침 0이라도 들어가면 빈 줄을 두고, 그래도 안 들어갈 때만 빼고 펼침을 다시 고른다
   const at = (rows: number) => { const p = placementOf(fixture('typical', NOW), 140, rows); return `${p.kind} ${p.detail} ${p.air ? 'air' : '-'}`; };
-  assert.equal(at(38), 'rail 1 -');
-  assert.equal(at(39), 'rail 0 air');
-  assert.equal(at(42), 'rail 2 air');
+  assert.equal(at(40), 'rail 1 -');
+  assert.equal(at(41), 'rail 0 air');
+  assert.equal(at(45), 'rail 2 air');
   // rail이면 왼쪽(TRAIL 열 앞)은 잘리지 않는다
   for (const name of FIXTURES) for (const cols of [100, 120, 140, 160, 200]) for (const rows of HEIGHTS) {
     const v = fixture(name, NOW);
@@ -208,8 +208,8 @@ test('높이 배분: 넓은 화면은 왼쪽이 접힌 채로 다 들어가면 r
 });
 
 test('펼침: 남는 줄은 정리할 것, 에픽의 메모 순으로 편다', () => {
-  // 펼침 0(typical 120x40): 고른 항목만 돌아갈 명령, 에픽의 끝의 조건은 한 줄(잘림)
-  const d0 = strip(draw(fixture('typical', NOW), 120, 40, dark));
+  // 펼침 0(typical 120x41): 고른 항목만 돌아갈 명령, 에픽의 끝의 조건은 한 줄(잘림)
+  const d0 = strip(draw(fixture('typical', NOW), 120, 41, dark));
   assert.equal(d0.match(/↩ {5}cd/g)?.length, 1);
   assert.match(d0, /끝의 조건 {2}월말 대사가 사람 손 없이 …/);
   // 펼침 1 이상(nasty 140x45는 1, typical 160x50은 2): 정리할 것의 모든 항목이 돌아갈 명령을 편다
@@ -288,6 +288,52 @@ test('에픽 카드는 같은 가로 줄에 있는 것끼리 전체 폭을 똑�
   assert.equal(placementOf(epics(5), 200, 60).kind, 'rail');
   assert.deepEqual(widthsOf(5, 1, 200, 60, 143), [47, 47, 47]);
   assert.deepEqual(widthsOf(5, 4, 200, 60, 143), [71, 71]);
+});
+
+/** typical에 에픽 하나(task n개, 앞의 done개는 끝냄)만 넣은 view */
+function oneEpic(n: number, done: number): View {
+  const v = fixture('typical', NOW);
+  v.doing = [{ epic_id: 'e1', project: 'p', title: '에픽', done_when: '끝', progress: { done, total: n }, unassigned: 0,
+    tasks: Array.from({ length: n }, (_, i): DoingTask => ({ task_id: `t${i}`, title: `할 일 ${i}`, state: i < done ? 'done' : 'todo', next_step: null, next_why: null, resume_when: null })) }];
+  return v;
+}
+
+test('진척 줄: task 하나가 한 덩이(끝낸 것은 █, 남은 것은 점)이고 들어가는 만큼 크게, 그 뒤에 끝낸 수와 남은 수, 남는 폭은 가는 선', () => {
+  // 80칸은 에픽 하나가 폭을 다 쓴다(안쪽 78칸). 덩이 자리는 78 - "끝냄 d  남음 l"의 폭 - 3
+  const line = (v: View) => lines(strip(draw(v, 80, 60, dark))).find((l) => l.includes('끝냄'))!;
+  assert.match(line(oneEpic(4, 1)), /^ ██ ⣿⣿ ⣿⣿ ⣿⣿ {2}끝냄 1 {2}남음 3 ─+ ?$/);
+  assert.match(line(oneEpic(1, 0)), /^ ⣿⣿ {2}끝냄 0 {2}남음 1 ─+ ?$/, 'task 하나는 덩이 하나: 막대가 폭을 다 채우지 않는다');
+  assert.match(line(oneEpic(25, 5)), /^ (█ ){5}(⣿ ){19}⣿ {2}끝냄 5 {2}남음 20 ─+ ?$/, '2칸 덩이가 안 들어가면 1칸과 틈');
+  assert.match(line(oneEpic(40, 10)), /^ █{10}⣿{30} {2}끝냄 10 {2}남음 30 ─+ ?$/, '틈까지는 안 들어가면 틈 없이');
+  assert.match(line(oneEpic(100, 25)), /^ █{15}⣿{44} {2}끝냄 25 {2}남음 75 ?$/, '틈 없이도 안 들어가면 덩이 자리 59칸을 끝낸 몫만큼 채운다(가는 선이 남지 않는다)');
+  // task가 없으면 가는 선만
+  const ls = lines(strip(draw(oneEpic(0, 0), 80, 60, dark)));
+  assert.ok(!ls.some((l) => l.includes('끝냄')));
+  assert.match(ls[ls.findIndex((l) => l.includes('task가 없습니다')) - 1]!, /^ ─+ ?$/);
+});
+
+test('진척 줄의 색: 끝낸 덩이는 text, 다 끝냈으면 ok, 남은 점은 faint, 선은 line', () => {
+  const p = PALETTES.dark;
+  const fgOf = (v: View, ch: string) => [...new Set(cells(lines(draw(v, 80, 60, dark)).find((l) => strip(l).includes('끝냄'))!).filter((c) => c.ch === ch).map((c) => c.fg))];
+  assert.deepEqual(fgOf(oneEpic(4, 1), '█'), [asRgb(p.text)]);
+  assert.deepEqual(fgOf(oneEpic(4, 1), '⣿'), [asRgb(p.faint)]);
+  assert.deepEqual(fgOf(oneEpic(4, 1), '─'), [asRgb(p.line)]);
+  assert.deepEqual(fgOf(oneEpic(3, 3), '█'), [asRgb(p.ok)]);
+});
+
+test('같은 가로 줄의 카드는 끝의 조건 칸의 높이를 맞춰 진척 줄을 한 높이에 둔다', () => {
+  // progress 200x60은 펼침 2. 첫 줄의 끝의 조건은 3줄(wiki), 1줄(ledger), 2줄(garden), 둘째 줄은 2줄(kiosk), 없음(home), 1줄(atlas, task 없음)
+  const v = fixture('progress', NOW);
+  assert.equal(placementOf(v, 200, 60).detail, 2);
+  const ls = lines(strip(draw(v, 200, 60, dark)));
+  const row1 = ls.findIndex((l) => l.includes('끝냄 0  남음 1'));
+  assert.match(ls[row1]!, /^ ⣿⣿ {2}끝냄 0 {2}남음 1 ─+ │ ██ ⣿⣿ ⣿⣿ ⣿⣿ {2}끝냄 1 {2}남음 3 ─+ │ ██ ██ ██ {2}끝냄 3 {2}남음 0 ─+ │/);
+  assert.match(ls[row1 - 1]!, /^ +│ +│ +│/, '진척 줄 바로 위는 세 카드 모두 빈 줄');
+  assert.match(ls[row1 - 2]!, /^ {12}질문이 두 번/, '그 위는 가장 긴 끝의 조건(3줄)의 끝');
+  assert.equal(row1 - ls.findIndex((l) => l.includes('팀 위키 다시 쓰기')), 5, '머리 1 + 끝의 조건 3 + 빈 줄 1');
+  const row2 = ls.findIndex((l) => l.includes('끝냄 6'));
+  assert.match(ls[row2]!, /^ █{6}⣿{9} {2}끝냄 6 {2}남음 9 ─+ │ ⣿⣿ {2}끝냄 0 {2}남음 1 ─+ │ ─+ │/, '끝의 조건이 없는 카드와 task가 없는 카드도 한 높이');
+  assert.equal(row2 - ls.findIndex((l) => l.includes('주문 화면 새로 만들기')), 4, '머리 1 + 끝의 조건 2 + 빈 줄 1');
 });
 
 test('제안의 글은 구역의 폭을 다 쓰고 종류는 오른쪽 끝에 둔다', () => {

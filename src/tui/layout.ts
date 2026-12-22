@@ -356,18 +356,54 @@ function taskRows(t: DoingTask, sole: boolean, iw: number, full: boolean): Row[]
   return rows;
 }
 
-/** 에픽 열 하나의 줄들(열 폭 cw, 여백 포함). full이면 끝의 조건을 3줄까지 꺾고 task도 full로. */
-function epicColumn(e: DoingEpic, cw: number, full: boolean): Line[] {
+const DK = '끝의 조건  ';
+
+/** 끝의 조건을 꺾은 줄들. full이면 3줄까지, 아니면 한 줄(잘림). 끝의 조건이 없으면 없다 */
+const doneWhenLines = (e: DoingEpic, iw: number, full: boolean): string[] => (e.done_when ? wrap(e.done_when, iw - width(DK), full ? 3 : 1) : []);
+
+/** 진척 줄의 덩이 크기: [덩이 폭, 덩이 사이 틈]. 앞의 것부터 들어가는 것을 쓴다 */
+const BIT_SIZES: ReadonlyArray<readonly [number, number]> = [[2, 1], [1, 1], [1, 0]];
+
+/**
+ * 머리와 task 사이의 진척 줄: task 하나가 한 덩이(끝낸 것은 █, 남은 것은 braille 점), 끝낸 수와 남은 수, 남는 폭은 가는 선.
+ * 비율 막대로 그리지 않는다: 지금까지 나눈 task가 전부가 아닐 수 있어, 비율은 덜 나눌수록 높아 보인다. 덩이의 수는 task의 수다.
+ * 덩이는 들어가는 만큼 크게 그리고, 틈 없이도 안 들어가면 그 폭을 끝낸 몫만큼 채운다. 다 끝냈으면 덩이를 ok로 칠한다.
+ * task가 없으면 가는 선만.
+ */
+function progressRow(done: number, left: number, iw: number): Row {
+  const total = done + left;
+  if (!total) return R([cell(iw, [sp('─'.repeat(iw), 'line')])]);
+  const count = [sp('끝냄 ', 'faint'), sp(`${done}`, 'text'), sp('  남음 ', 'faint'), sp(`${left}`, 'text')];
+  const room = iw - spansW(count) - 3;
+  const size = BIT_SIZES.find(([k, g]) => total * k + (total - 1) * g <= room);
+  const [k, g] = size ?? [1, 0];
+  const n = size ? total : room;
+  const d = size ? done : Math.round((done / total) * room);
+  const fill: Role = left ? 'text' : 'ok';
+  const bits: Span[] = [];
+  for (let i = 0; i < n; i++) {
+    if (i && g) bits.push(sp(' ', 'faint'));
+    bits.push(i < d ? sp('█'.repeat(k), fill) : sp('⣿'.repeat(k), 'faint'));
+  }
+  const used = spansW(bits) + 2 + spansW(count) + 1;
+  return R([cell(iw, [...bits, sp('  ', 'faint'), ...count, sp(' ', 'faint'), sp('─'.repeat(Math.max(0, iw - used)), 'line')])]);
+}
+
+/**
+ * 에픽 열 하나의 줄들(열 폭 cw, 여백 포함). full이면 끝의 조건을 3줄까지 꺾고 task도 full로.
+ * headH는 같은 가로 줄에서 가장 긴 끝의 조건의 줄 수: 모자란 만큼 빈 줄을 두어 진척 줄을 이웃 카드와 한 높이에 둔다.
+ * 끝의 조건과 진척 줄 사이에는 빈 줄 하나.
+ */
+function epicColumn(e: DoingEpic, cw: number, full: boolean, headH: number): Line[] {
   const iw = cw - 2;
   const done = e.progress.done ?? 0, left = e.progress.total - done;
   const rows: Row[] = [
     text1(iw, [sp(e.project, 'accent'), sp('  ', 'faint'), sp(e.title, 'strong')]),
   ];
-  const dk = '끝의 조건  ';
-  if (e.done_when) wrap(e.done_when, iw - width(dk), full ? 3 : 1).forEach((l, i) => rows.push(text1(iw, [sp(i ? ' '.repeat(width(dk)) : dk, 'faint'), sp(l, 'faint')])));
-  // 머리와 task 사이의 가는 선에 끝낸 수와 남은 수를 적는다. 분수나 막대로 보이지 않는다: 지금까지 나눈 task가 전부가 아닐 수 있어, 덜 나눌수록 높아 보인다
-  const count = e.tasks.length ? [sp('끝냄 ', 'faint'), sp(`${done}`, 'text'), sp('  남음 ', 'faint'), sp(`${left} `, 'text')] : [];
-  rows.push(R([cell(iw, [...count, sp('─'.repeat(Math.max(0, iw - count.reduce((n, s) => n + width(s.t), 0))), 'line')])]));
+  const dw = doneWhenLines(e, iw, full);
+  dw.forEach((l, i) => rows.push(text1(iw, [sp(i ? ' '.repeat(width(DK)) : DK, 'faint'), sp(l, 'faint')])));
+  for (let i = dw.length; i < headH; i++) rows.push(R([]));
+  rows.push(R([]), progressRow(done, left, iw));
   const [only] = e.tasks;
   const sole = e.tasks.length === 1 && only !== undefined && tidy(only.title) === tidy(e.title);
   if (!e.tasks.length) rows.push(text1(iw, [sp('task가 없습니다', 'faint')]));
@@ -402,7 +438,8 @@ function epicGrid(v: View, w: number, full: boolean): { lines: Line[]; firstRow:
     const rw = split(w, row.length, 1);
     if (r) lines.push(rowRule(above, rw, w));
     above = rw;
-    lines.push(...joinCols(row.map((e, k) => epicColumn(e, rw[k] ?? 0, full)), rw, w));
+    const headH = Math.max(...row.map((e, k) => doneWhenLines(e, (rw[k] ?? 0) - 2, full).length));
+    lines.push(...joinCols(row.map((e, k) => epicColumn(e, rw[k] ?? 0, full, headH)), rw, w));
     if (r === 0) firstRow = lines.length;
   }
   return { lines, firstRow };

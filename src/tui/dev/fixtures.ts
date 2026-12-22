@@ -2,7 +2,7 @@
 // 시간은 now에서 거꾸로 센다: 언제 띄워도 "12m", "2h"처럼 같은 모양으로 보인다.
 import type { DoingEpic, DoingTask, LeftOpenTask, ProposalInfo, TrailItem, TrailPlace, View } from '../view.ts';
 
-export const FIXTURES = ['typical', 'empty', 'many', 'nasty'] as const;
+export const FIXTURES = ['typical', 'empty', 'many', 'nasty', 'progress'] as const;
 export type FixtureName = (typeof FIXTURES)[number];
 
 const T = (task_id: string, title: string, state: DoingTask['state'], extra: Partial<DoingTask> = {}): DoingTask =>
@@ -150,11 +150,38 @@ function nasty(now: Date): View {
   return recount(v);
 }
 
+/** 진척이 0, 중간, 다 끝남인 에픽과 task가 없음, 하나, 여럿(15개)인 에픽 */
+function progress(now: Date): View {
+  const v = typical(now);
+  v.rev = 31;
+  const ep = (epic_id: string, project: string, title: string, done_when: string, tasks: DoingTask[], unassigned = 0): DoingEpic =>
+    ({ epic_id, project, title, done_when, progress: { done: tasks.filter((t) => t.state === 'done').length, total: tasks.length }, unassigned, tasks });
+  const big = ['요구사항 모으기', '화면 목록 정리', '데이터 모델 초안', '권한 표 다시 보기', '시험 데이터 만들기', '배포 스크립트 손보기',
+    '알림 문구 다듬기', '오류 응답 형식 맞추기', '캐시 만료 규칙 정하기', '로그 모으는 경로 정리', '문서 목차 잡기', '화면 배치 초안',
+    '오래된 branch 정리', '사용자 안내 글', '회고 정리'];
+  const bigState = (k: number): DoingTask['state'] => (k < 6 ? 'done' : k === 6 ? 'open' : k === 7 ? 'park' : 'todo');
+  v.doing = [
+    ep('e2', 'wiki', '팀 위키 다시 쓰기', '새로 온 사람이 위키만 보고 첫 주를 보내고, 질문 채널에 같은 질문이 두 번 올라오지 않으며, 온보딩 문서에 낡은 링크가 하나도 남지 않는다',
+      [T('t4', '용어집 초안', 'open', { next_step: '자주 헷갈리는 용어 열 개를 골라 정의를 한 줄씩 적는다' })], 1),
+    v.doing[0]!,
+    ep('e3', 'garden', '화분 센서', '물이 모자라면 알림이 오고, 센서가 끊기면 하루 안에 안다',
+      [T('t7', '센서 고르기', 'done'), T('t8', '물 주기 알림 설정', 'done'), T('t9', '센서 자리 옮기기', 'done')]),
+    ep('e4', 'kiosk', '주문 화면 새로 만들기', '매장 세 곳에서 새 화면으로 한 주 동안 주문을 받고 옛 화면을 내린다',
+      big.map((title, k) => T(`t${20 + k}`, title, bigState(k), bigState(k) === 'open' ? { next_step: '권한마다 막히는 화면을 표로 적는다' } : bigState(k) === 'park' ? { next_step: '스크립트의 환경 변수 목록 만들기', resume_when: '권한 표가 끝나면' } : {}))),
+    ep('e5', 'home', '책장 정리', '', [T('t40', '책장 정리', 'open', { next_step: '맨 위 칸부터 꺼내 본다' })]),
+    ep('e6', 'atlas', '지도 타일 캐시', '타일을 한 번만 받는다', []),
+  ];
+  v.left_open = v.left_open.slice(0, 1);
+  v.proposals = [];
+  return recount(v);
+}
+
 export function fixture(name: FixtureName, now: Date): View {
   switch (name) {
     case 'typical': return typical(now);
     case 'empty': return empty(now);
     case 'many': return many(now);
     case 'nasty': return nasty(now);
+    case 'progress': return progress(now);
   }
 }
