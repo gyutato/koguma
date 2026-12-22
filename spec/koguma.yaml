@@ -81,11 +81,12 @@ views:
       AND NOT EXISTS (SELECT 1 FROM focus f WHERE f.id = 1 AND f.kind = 'task' AND f.task_id = t.id)
       AND NOT EXISTS (SELECT 1 FROM session o WHERE o.task_id = t.id AND o.place = 'task' AND o.id IN (SELECT id FROM session_working))
 
-  # 끝의 조건이 성립했는지 물을 에픽: task가 전부 닫혔고(끝낸 것이 하나는 있어야 한다) 결정을 기다리는 task 후보가 없는 것.
+  # 끝의 조건이 성립했는지 물을 에픽: 아직 닫지 않았고, task가 전부 닫혔고(끝낸 것이 하나는 있어야 한다) 결정을 기다리는 task 후보가 없는 것.
   # task를 다 쪼갰는지는 미리 표시하지 않는다. 남은 일이 있는지는 이때 사용자에게 끝의 조건으로 확인한다
   epic_all_closed: |
     SELECT e.id FROM epic e
-    WHERE NOT EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state NOT IN ('done', 'drop'))
+    WHERE e.status NOT IN ('done', 'dropped')
+      AND NOT EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state NOT IN ('done', 'drop'))
       AND NOT EXISTS (SELECT 1 FROM proposal r WHERE r.epic_id = e.id AND r.state = 'pending')
       AND EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state = 'done')
 
@@ -1428,6 +1429,9 @@ procedures:
           epic_id: :e_id
           bound_sid: :bp_sid
           bound_focus: :bp_focus
+          # 후보가 있던 에픽에 열린 것이 없어졌는가. 새 에픽으로 채택한 결과의 epic은 만든 에픽이므로 그때는 알리지 않는다
+          from_epic: :r_epic
+          epic_last: :mode <> 'epic' AND COALESCE(:r_epic IN (SELECT id FROM epic_all_closed), 0)
 
   # 제안을 덤프로 보낸다. 끝이 없는 생각이라 덤프 항목이 된다
   proposal_dump:
@@ -1446,7 +1450,9 @@ procedures:
         to: dumped
         where: id = :proposal_id
         set: {adopted_ref: 'NULL', closed_at: ':now'}
-      - return: {proposal_id: ':proposal_id', dump_id: ':dump_id'}
+      - let:
+          epic_id: SELECT epic_id FROM proposal WHERE id = :proposal_id
+      - return: {proposal_id: ':proposal_id', dump_id: ':dump_id', epic_id: ':epic_id', epic_last: 'COALESCE(:epic_id IN (SELECT id FROM epic_all_closed), 0)'}
 
   proposal_drop:
     params: [proposal]
@@ -1461,7 +1467,9 @@ procedures:
         to: dropped
         where: id = :proposal_id
         set: {adopted_ref: 'NULL', closed_at: ':now'}
-      - return: {proposal_id: ':proposal_id'}
+      - let:
+          epic_id: SELECT epic_id FROM proposal WHERE id = :proposal_id
+      - return: {proposal_id: ':proposal_id', epic_id: ':epic_id', epic_last: 'COALESCE(:epic_id IN (SELECT id FROM epic_all_closed), 0)'}
 
   # 덤프 항목 하나를 넣는다
   dump_add:
@@ -1884,6 +1892,12 @@ flows:
         - proposal adopt <proposal> --into <task>
         - proposal dump <proposal>
         - proposal drop <proposal>
+        - none
+    - choice: user      # 고른 결과로 에픽에 열린 것이 없어지면(epic_last) 에픽도 끝났는지
+      source: [plugin/skills/sort/SKILL.md]
+      options:
+        - epic done <epic> --session <S>
+        - task add --epic <epic> --title <글>
         - none
     - choice: user      # 처음 채우기에서 고른 후보마다
       source: [plugin/skills/sort/SKILL.md]

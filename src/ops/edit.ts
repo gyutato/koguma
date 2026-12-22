@@ -43,10 +43,16 @@ function setTaskState(ctx: Ctx, args: Args) {
 
 // ---- 정리 대화의 채택과 에픽 닫기. op 이름이 세션용과 겹쳐 A1의 session.js가 등록하고 args.session이 없을 때 부른다 ----
 
-/** 편집용 채택의 결과. --as epic이면 만든 에픽도 붙는다 */
+/** 편집용 채택의 결과. epic은 --as epic이면 만든 에픽, 아니면 후보가 있던 에픽이다 */
 export interface Adopted {
   proposal: ReturnType<typeof proposalOut>; task: ReturnType<typeof taskOut>;
   bound_session: { session_id: string; focus: boolean } | null; epic?: ReturnType<typeof epicOut>;
+  epic_last?: boolean;
+}
+
+/** 기다리던 task 후보가 없어진 결과에 붙인다. 그 에픽에 열린 것이 없어졌으면 정리 대화가 에픽도 끝났는지 묻는다. */
+function lastOf(db: DatabaseSync, epicId: number | null, last: boolean): { epic_last?: boolean; epic?: ReturnType<typeof epicOut> } {
+  return epicId === null ? {} : { epic_last: last, epic: epicOut(db, B.getEpic(db, epicId)) };
 }
 
 /** 편집용 채택: --as epic --project P --done-when .. [--title ..] [--task-title ..] | --as task [--epic E] [--title ..] | --into T */
@@ -62,7 +68,7 @@ export function adoptProposal(ctx: Ctx, args: Args): Adopted {
     proposal: proposalOut(db, B.getProposal(db, num(r, 'proposal_id'))), task: taskOut(db, B.getTask(db, num(r, 'task_id'))),
     bound_session: bound ? { session_id: bound, focus: !!num(r, 'bound_focus') } : null,
   };
-  return epicId ? { ...out, epic: epicOut(db, B.getEpic(db, epicId)) } : out;
+  return epicId ? { ...out, epic: epicOut(db, B.getEpic(db, epicId)) } : { ...out, ...lastOf(db, numOrNull(r, 'from_epic'), !!num(r, 'epic_last')) };
 }
 
 /** 편집용 epic done E. 남은 task는 함께 버림으로 닫힌다(FR-18). */
@@ -169,7 +175,7 @@ export const ops = {
     run(ctx: Ctx, args: Args) {
       const r = spec(ctx, 'proposal_dump', { proposal: idText(args._?.[0]) });
       const p = B.getProposal(ctx.db, num(r, 'proposal_id'));
-      return { proposal: proposalOut(ctx.db, p), dump: { id: fmtId('dump', num(r, 'dump_id')), text: p.text } };
+      return { proposal: proposalOut(ctx.db, p), dump: { id: fmtId('dump', num(r, 'dump_id')), text: p.text }, ...lastOf(ctx.db, numOrNull(r, 'epic_id'), !!num(r, 'epic_last')) };
     },
   },
 
@@ -177,7 +183,7 @@ export const ops = {
     write: true,
     run(ctx: Ctx, args: Args) {
       const r = spec(ctx, 'proposal_drop', { proposal: idText(args._?.[0]) });
-      return { proposal: proposalOut(ctx.db, B.getProposal(ctx.db, num(r, 'proposal_id'))) };
+      return { proposal: proposalOut(ctx.db, B.getProposal(ctx.db, num(r, 'proposal_id'))), ...lastOf(ctx.db, numOrNull(r, 'epic_id'), !!num(r, 'epic_last')) };
     },
   },
 

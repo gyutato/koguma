@@ -106,3 +106,47 @@ test('sort queue: 하다 만 task(오래 떠난 순), 제안(오래된 순), 오
   assert.deepEqual(after.items, []);
   assert.equal(after.n.total, 0);
 });
+
+test('에픽의 끝: 정리 대화에서 고른 결과로 열린 것이 없어지면 epic_last와 끝의 조건을 준다', async () => {
+  const { db } = fresh();
+  /** 끝낸 task 하나와 기다리는 후보 하나가 있는 에픽 */
+  const mk = async (title: string) => {
+    const { epic_id } = (await call('epic.add', { _: [], project: 'p', title, done_when: `${title}의 끝` })).epic;
+    const { task_id } = (await call('task.add', { _: [], epic: epic_id, title: '한 일' })).task;
+    await call('task.set', { _: [task_id], state: 'done' });
+    const id = db.prepare("INSERT INTO proposal (text, kind, epic_id, source, created_at) VALUES ('후보', 'task', ?, 'user', ?)")
+      .run(B.parseId('epic', epic_id), now()).lastInsertRowid;
+    return { epic_id, task_id, cand: `r${id}`, done_when: `${title}의 끝` };
+  };
+  const asks = (r: unknown, e: { epic_id: string; done_when: string }) => {
+    assert.equal(get(r, 'epic_last'), true);
+    assert.deepEqual([get(get(r, 'epic'), 'epic_id'), get(get(r, 'epic'), 'done_when')], [e.epic_id, e.done_when]);
+  };
+
+  const a = await mk('버림');
+  asks(await call('proposal.drop', { _: [a.cand] }), a);
+  const b = await mk('덤프');
+  asks(await call('proposal.dump', { _: [b.cand] }), b);
+  const c = await mk('끝난 task에 넣음');
+  asks(await call('proposal.adopt', { _: [c.cand], into: c.task_id }), c);
+  // 다른 에픽의 task로 채택하면 후보가 있던 에픽을 묻는다
+  const d = await mk('옮김');
+  asks(await call('proposal.adopt', { _: [d.cand], as: 'task', epic: a.epic_id }), d);
+
+  // 열린 task가 남은 에픽은 묻지 않는다. 그 마지막 task를 완료로 고르면 묻는다
+  const e = await mk('남음');
+  const left = (await call('task.add', { _: [], epic: e.epic_id, title: '남은 일' })).task.task_id;
+  assert.equal((await call('proposal.drop', { _: [e.cand] })).epic_last, false);
+  asks(await call('task.set', { _: [left], state: 'done' }), e);
+
+  // 새 task로 채택하면 열린 것이 생긴다. 새 에픽으로 채택한 결과의 epic은 만든 에픽이라 묻지 않는다
+  const f = await mk('새 task');
+  assert.equal(get(await call('proposal.adopt', { _: [f.cand], as: 'task' }), 'epic_last'), false);
+  const g = await mk('새 에픽');
+  assert.equal(get(await call('proposal.adopt', { _: [g.cand], as: 'epic', project: 'p', done_when: 'x' }), 'epic_last'), undefined);
+
+  // 이미 닫은 에픽의 후보를 버릴 때는 묻지 않는다
+  const h = await mk('닫음');
+  db.prepare("UPDATE epic SET status = 'done', closed_at = ? WHERE id = ?").run(now(), B.parseId('epic', h.epic_id));
+  assert.equal((await call('proposal.drop', { _: [h.cand] })).epic_last, false);
+});
