@@ -9,7 +9,9 @@ import type { ThemeChoice } from '../types.ts';
 
 export type Role = 'strong' | 'text' | 'faint' | 'line' | 'ok' | 'warn' | 'bad'
   /** project 이름 */
-  | 'accent';
+  | 'accent'
+  /** TRAIL에서 프로젝트를 가르는 색 */
+  | 'lane0' | 'lane1' | 'lane2' | 'lane3' | 'lane4' | 'lane5';
 /** 칸의 바탕. 어느 것도 아니면 terminal의 바탕 그대로다. */
 export type Bg = 'sel' | 'bar' | 'barOn' | 'chrome';
 export type ThemeName = Exclude<ThemeChoice, 'auto'>;
@@ -46,11 +48,13 @@ export const PALETTES: Record<'dark' | 'light', Palette> = {
   dark: {
     strong: '#F2F2F2', text: '#B8B8B8', faint: '#858585', line: '#5C5C5C', accent: '#8CC4EC',
     ok: '#6CCB7E', warn: '#E5B454', bad: '#F0706A',
+    lane0: '#8CC4EC', lane1: '#E0A36A', lane2: '#8FCB8A', lane3: '#C7A0E0', lane4: '#E58FA3', lane5: '#7CCFC4',
     selBg: '#D0D0D0', selFg: '#0B0B0B', selFaint: '#4A4A4A',
   },
   light: {
     strong: '#111111', text: '#3A3A3A', faint: '#767676', line: '#A6A6A6', accent: '#1F64A6',
     ok: '#1A7F37', warn: '#9A6700', bad: '#CF222E',
+    lane0: '#1F64A6', lane1: '#9A5B12', lane2: '#2B7A3A', lane3: '#7A3FA0', lane4: '#B03A55', lane5: '#137A70',
     selBg: '#3A3A3A', selFg: '#FFFFFF', selFaint: '#C4C4C4',
   },
 };
@@ -98,7 +102,10 @@ function paletteTheme(name: 'dark' | 'light', terminalBg: Rgb | null): Theme {
   };
 }
 
-const ANSI: Partial<Record<Role, string>> = { ok: 'green', warn: 'yellow', bad: 'red', accent: 'cyan' };
+const ANSI: Partial<Record<Role, string>> = {
+  ok: 'green', warn: 'yellow', bad: 'red', accent: 'cyan',
+  lane0: 'cyan', lane1: 'yellow', lane2: 'green', lane3: 'magenta', lane4: 'red', lane5: 'blue',
+};
 
 function terminalTheme(noColor: boolean): Theme {
   return {

@@ -132,14 +132,14 @@ test('배치(typical 120x41, rail): 제목 띠, 구역 머리 띠, 정리할 것
   assert.match(out, /^ DOING {2}착수한 에픽 +03 │/m);
   assert.match(out, /^ ledger {2}월말 정산 자동화 +│ wiki {2}팀 위키 다시 쓰기 +│/m);
   assert.match(out, /^ 끝의 조건 {2}월말 대사가/m);
-  assert.match(out, /^ 끝의 조건 {2}월말 대사가.*\n +│ +│\n ██ ⣿⣿ ⣿⣿ ⣿⣿ {2}끝냄 1 {2}남음 3 ─+ │ ⣿⣿ {2}끝냄 0 {2}남음 1 ─+ │/m, '끝의 조건 아래 빈 줄, 그 아래 진척 줄');
+  assert.match(out, /^ 끝의 조건 {2}월말 대사가.*\n +│ +│.*\n ██ ⣿⣿ ⣿⣿ ⣿⣿ {2}끝냄 1 {2}남음 3 ─+ │ ⣿⣿ {2}끝냄 0 {2}남음 1 ─+ │/m, '끝의 조건 아래 빈 줄, 그 아래 진척 줄');
   assert.doesNotMatch(out, /━|쪼개는 중|1\/4/);
   assert.match(out, /^ DONE {2}지금 정산 흐름 파악 +│ OPEN {2}용어집 초안/m);
   assert.match(out, /^ NOW {3}정산 대사 쿼리 고치기/m);
   assert.match(out, /^ {7}→ 어긋난 세 건의 거래 id로/m);
   assert.match(out, /│ {7}다음 자주 헷갈리는/);
   assert.match(out, /│ \+ task 미정 1건/);
-  assert.match(out, /^─+┴─+│$/m, '아래 줄에 에픽이 하나뿐이라 세로선 자리는 ┴');
+  assert.match(out, /^─+┴─+│/m, '아래 줄에 에픽이 하나뿐이라 세로선 자리는 ┴');
   assert.match(out, /^ garden {2}화분 센서 +│/m);
   assert.match(out, /^ PARK {2}센서 자리 옮기기/m);
   assert.match(out, /^ {7}계기 알림이 되고 나면/m);
@@ -147,14 +147,11 @@ test('배치(typical 120x41, rail): 제목 띠, 구역 머리 띠, 정리할 것
   assert.match(out, /^ TODO {2}다음에 할 에픽 +02 │ BACKLOG {2}언젠가 할 에픽 +01 │/m);
   assert.match(out, /^ blog \/ 연말 회고 글 +3 tasks │ homelab \/ 백업 디스크 바꾸기 +0 tasks │/m);
   assert.doesNotMatch(out, /끝낸 에픽|블로그 테마 바꾸기/, '끝낸 에픽은 보이지 않는다');
-  // TRAIL: 시각 기호 도착지, 출발지는 앞 건의 도착지와 다를 때만, 사유는 두 줄까지, 사유 대기는 보드 밖이 아닌 전환에만
-  assert.match(out, /│ 15:58 ⇄ ledger \/ 정산 대사 쿼리 고치기$/m);
-  assert.match(out, /│ {9}“대사 실패 알림이 와서 먼저$/m);
-  assert.match(out, /│ {9}보러 옴”$/m);
-  assert.match(out, /│ 15:15 ⇄ 보드 밖: 사진 정리 스크립트$/m);
-  assert.equal(out.match(/사유 대기/g)?.length, 1);
-  assert.match(out, /│ {3}22h ▶ ledger/);
-  assert.doesNotMatch(out, /←/, '출발지가 모두 앞 건의 도착지와 같다');
+  // TRAIL: 큰 숫자 둘, 날짜 구분선, 그래프 | 시각 | 네모 | 프로젝트 이름. 일의 이름과 사유는 없다(그림의 내용은 trail.test.ts)
+  assert.match(out, /│ [▀█ ]{3} {2}동시 작업 +[▀█ ]{3} {2}전환 *$/m);
+  assert.match(out, /│ 오늘 ─+ \d번 *$/m);
+  assert.match(out, /│ .{10,14} {2,6}(\d\d:00|:30) {3}[■· ]+ledger *$/m);
+  assert.doesNotMatch(out, /사유 대기|⇄|대사 실패 알림/);
   // 도움말 띠: 넓은 화면에서는 t가 없다. 오른쪽에 화면에 없는 구역의 수
   assert.match(ls.at(-1)!, /^ tab 영역 {2}│ {2}↑↓ 이동 {2}│ {2}c 명령 복사 {2}│ {2}r 새로 읽기 {2}│ {2}q 나가기 +PROPOSALS 01 {3}DUMP 03 {3}PARKED 01 $/);
   // id는 보이지 않는다
@@ -241,7 +238,7 @@ test('남는 줄: 구역 사이에 두 줄까지 두고, 나머지는 맨 아래
   const body = ls.slice(2, -1);
   for (const l of body) assert.match(l, /│/, `본문의 모든 줄에 세로선: ${l}`);
   const tail = body.slice(-p.spare);
-  for (const l of tail) assert.match(l, /^[ │]+$/, '맨 아래 늘어난 줄은 세로선만');
+  for (const l of tail) assert.match(leftCells(l, 108), /^[ │]+$/, '왼쪽의 맨 아래 늘어난 줄은 세로선만');
   // 정리할 것과 DOING 사이 빈 줄: 구역 사이 1 + 두 줄
   const doing = body.findIndex((l) => l.startsWith(' DOING'));
   assert.ok(body.slice(doing - 3, doing).every((l) => leftCells(l, 108).trim() === ''));
@@ -429,7 +426,8 @@ test('dark: 띠는 바탕보다 조금 밝은 면, focus된 머리 띠와 고른
   role('DONE  지금', asRgb(p.faint), false, 4);
   role('지금 정산 흐름 파악', asRgb(p.faint));
   role('월말 정산 자동화', asRgb(p.strong), true);
-  role('사유 대기', asRgb(p.warn));
+  role('동시 작업', asRgb(p.text));
+  role('최근 3시간', asRgb(p.faint));
   role('끝의 조건', asRgb(p.faint));
   role('│', asRgb(p.line));
   // 굵게는 strong에만(바탕이 없는 곳에서)

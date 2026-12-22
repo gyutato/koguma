@@ -7,8 +7,8 @@ export type FixtureName = (typeof FIXTURES)[number];
 
 const T = (task_id: string, title: string, state: DoingTask['state'], extra: Partial<DoingTask> = {}): DoingTask =>
   ({ task_id, title, state, next_step: null, next_why: null, resume_when: null, ...extra });
-const task = (project: string, t: string, epic = ''): TrailPlace => ({ kind: 'task', project, epic, epic_id: null, task: t, task_id: null, label: null });
-const offBoard = (label: string): TrailPlace => ({ kind: 'off_board', project: null, epic: null, epic_id: null, task: null, task_id: null, label });
+const task = (project: string, t: string, epic = ''): TrailPlace => ({ kind: 'task', project, epic, epic_id: null, task: t, task_id: null, label: null, adopted: null });
+const offBoard = (label: string): TrailPlace => ({ kind: 'off_board', project: null, epic: null, epic_id: null, task: null, task_id: null, label, adopted: null });
 const ret = (dir: string, session: string) => ({ host: 'mac', here: true, session_id: session, command: `cd '/Users/someone/work/${dir}' && claude --resume ${session}` });
 
 function base(now: Date): View {

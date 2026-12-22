@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import stringWidth from 'string-width';
-import { ago, clock, padStartCells, placeText, tidy, trailTime, width, wrapCells } from '../../src/tui/text.ts';
+import { ago, clock, padStartCells, tidy, width, wrapCells } from '../../src/tui/text.ts';
 
 test('tidy: NFC, 제어문자는 빈칸, ZWJ와 VS15/VS16과 피부색 수식자는 뺀다', () => {
   assert.equal(tidy('한글'.normalize('NFD')), '한글');
@@ -52,22 +52,9 @@ test('지난 시간: 방금, 분, 시간(48시간까지), 일', () => {
   assert.equal(ago(at(-5), now), '방금', '미래 시각은 0으로');
 });
 
-test('TRAIL의 시간: 오늘이면 HH:MM, 아니면 지난 시간. 오른쪽 맞춤 5칸', () => {
-  const now = new Date(2026, 11, 18, 16, 10);
-  assert.equal(trailTime(new Date(2026, 11, 18, 15, 58).toISOString(), now), '15:58');
-  assert.equal(trailTime(new Date(2026, 11, 17, 18, 10).toISOString(), now), '22h');
-  assert.equal(trailTime(new Date(2026, 11, 15, 16, 10).toISOString(), now), '3d');
+test('시각 HH:MM과 오른쪽 맞춤', () => {
   assert.equal(clock(new Date(2026, 0, 2, 3, 4)), '03:04');
   assert.equal(padStartCells('22h', 5), '  22h');
   assert.equal(padStartCells('방금', 5), ' 방금');
   assert.equal(padStartCells('123456', 5), '123456');
-});
-
-test('자리의 글: task, task 미정, 보드 밖(제안의 글)', () => {
-  assert.equal(placeText({ kind: 'task', project: 'p', epic: 'e', task: 't\n둘' }), 'p / t 둘');
-  assert.equal(placeText({ kind: 'unassigned', project: 'p', epic: 'e', task: null }), 'p / e (task 미정)');
-  assert.equal(placeText({ kind: 'off_board', project: null, epic: null, task: null, label: '봇' }), '보드 밖: 봇');
-  assert.equal(placeText({ kind: 'off_board', project: null, epic: null, task: null }, '대신'), '보드 밖: 대신');
-  assert.equal(placeText({ kind: 'off_board', project: null, epic: null, task: null }), '보드 밖');
-  assert.equal(placeText(null), '');
 });

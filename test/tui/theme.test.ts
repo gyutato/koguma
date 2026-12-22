@@ -44,7 +44,8 @@ test('auto: OSC 11의 답으로 배경의 밝기를 보고, 모르면 dark', () 
 });
 
 const GRAYS: Role[] = ['strong', 'text', 'faint', 'line'];
-const ROLES: Role[] = [...GRAYS, 'ok', 'warn', 'bad', 'accent'];
+const LANES: Role[] = ['lane0', 'lane1', 'lane2', 'lane3', 'lane4', 'lane5'];
+const ROLES: Role[] = [...GRAYS, 'ok', 'warn', 'bad', 'accent', ...LANES];
 const BGS: Bg[] = ['sel', 'bar', 'barOn', 'chrome'];
 /** 띠를 견줄 terminal 배경: Rex dark, Tokyo Night, 기본 dark, 흰색, solarized light */
 const BG_CASES: Array<['dark' | 'light', string]> = [['dark', '#060A07'], ['dark', '#1A1B26'], ['dark', '#0B0B0B'], ['light', '#FFFFFF'], ['light', '#FDF6E3']];
@@ -64,7 +65,7 @@ test('내장 palette의 대비: strong 13+, text 8+, faint 4~6, line 2~3, 이웃
       assert.ok(c >= 1.5, `${name} ${GRAYS[i]}/${GRAYS[i + 1]}: ${c.toFixed(2)}`);
     }
     // 상태색, project 이름, 고른 줄도 읽힌다(4.5 이상)
-    for (const r of ['ok', 'warn', 'bad', 'accent'] as const) assert.ok(contrast(hexRgb(p[r]), hexRgb(bg)) >= 4.5, `${name} ${r} on ${bg}`);
+    for (const r of ['ok', 'warn', 'bad', 'accent', ...LANES] as const) assert.ok(contrast(hexRgb(p[r]), hexRgb(bg)) >= 4.5, `${name} ${r} on ${bg}`);
     assert.ok(contrast(hexRgb(p.selFg), hexRgb(p.selBg)) >= 7);
     assert.ok(contrast(hexRgb(p.selFaint), hexRgb(p.selBg)) >= 4.5);
   }
@@ -104,11 +105,11 @@ test('terminal theme: 색 값과 바탕색을 쓰지 않는다. 띠는 반전, �
   }
   assert.deepEqual(term.bg('bar'), { underline: true });
   const plain = makeTheme('terminal', true);
-  for (const r of ['ok', 'warn', 'bad', 'accent'] as const) assert.deepEqual(plain.fg(r), {});
+  for (const r of ['ok', 'warn', 'bad', 'accent', ...LANES] as const) assert.deepEqual(plain.fg(r), {});
   assert.deepEqual(plain.fg('faint'), { dimColor: true });
   for (const th of [term, plain]) for (const r of ROLES) for (const on of [undefined, ...BGS]) {
     assert.equal(th.fg(r, on).backgroundColor, undefined);
-    assert.equal(th.fg(r, on).color === undefined || ['green', 'yellow', 'red', 'cyan'].includes(th.fg(r, on).color ?? ''), true);
+    assert.equal(th.fg(r, on).color === undefined || ['green', 'yellow', 'red', 'cyan', 'magenta', 'blue'].includes(th.fg(r, on).color ?? ''), true);
   }
 });
 

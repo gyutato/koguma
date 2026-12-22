@@ -1,7 +1,6 @@
-// 화면에 넣을 글을 다루는 순수 함수: 정리(tidy), 폭, 줄 꺾기, 시간과 자리의 형식.
+// 화면에 넣을 글을 다루는 순수 함수: 정리(tidy), 폭, 줄 꺾기, 시간의 형식.
 // 폭은 ink가 쓰는 string-width와 같은 함수로 잰다. 그래서 여기서 꺾은 줄은 ink가 잰 폭과 어긋나지 않는다.
 import stringWidth from 'string-width';
-import type { TrailPlace } from './view.ts';
 
 /**
  * 화면에 넣는 모든 글이 거치는 한 함수.
@@ -67,24 +66,8 @@ export function clock(d: Date): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** TRAIL의 시간: 오늘이면 HH:MM, 아니면 지난 시간. */
-export function trailTime(iso: string, now: Date): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toDateString() === now.toDateString() ? clock(d) : ago(iso, now);
-}
-
 /** 오른쪽 맞춤: 칸 수 n에 맞춘다(넘치면 그대로). */
 export function padStartCells(s: string, n: number): string {
   const w = width(s);
   return w >= n ? s : ' '.repeat(n - w) + s;
-}
-
-/** 전환의 한쪽을 글로. 보드 밖이면 제안의 글을 붙인다. 넘기는 값은 tidy하지 않은 원래 값이다. */
-export function placeText(p: Pick<TrailPlace, 'kind' | 'project' | 'epic' | 'task'> & { label?: string | null } | null | undefined, offBoardLabel?: string | null): string {
-  if (!p) return '';
-  if (p.kind === 'task') return `${tidy(p.project)} / ${tidy(p.task)}`;
-  if (p.kind === 'unassigned') return `${tidy(p.project)} / ${tidy(p.epic)} (task 미정)`;
-  const label = p.label ?? offBoardLabel ?? null;
-  return label ? `보드 밖: ${tidy(label)}` : '보드 밖';
 }

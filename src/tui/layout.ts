@@ -8,8 +8,9 @@
 // 화면의 모든 줄을 고정 폭 칸(Cell)의 나열로 짠다. 칸 안의 글을 자르는 일은 ink가 한다(screen.tsx).
 import { attnKeys, resolveSel, type Metrics, type UiState } from './model.ts';
 import type { Bg, Role } from './theme.ts';
-import { ago, clock, padStartCells, placeText, tidy, trailTime, width, wrapCells } from './text.ts';
-import type { DoingEpic, DoingTask, LeftOpenTask, ParkedTask, ProposalInfo, TaskState, TrailItem, TrailPlace, View } from './view.ts';
+import { ago, clock, padStartCells, tidy, width, wrapCells } from './text.ts';
+import { trailLines } from './trail.ts';
+import type { DoingEpic, DoingTask, LeftOpenTask, ParkedTask, ProposalInfo, TaskState, TrailPlace, View } from './view.ts';
 
 export type Span = { t: string; role: Role };
 /** 고정 폭 칸 하나. left는 왼쪽부터, right는 오른쪽 끝에, fill은 그 사이를 채운다. bg가 있으면 칸 전체를 그 바탕으로 칠한다. */
@@ -196,49 +197,10 @@ function placeSpans(p: PlaceLike | null | undefined): Span[] {
 
 // ---- TRAIL ----
 
-const GLYPH: Record<TrailItem['kind'], string> = { switch: '⇄', return: '↩', start: '▶' };
-
-function whySpans(s: TrailItem): Span[] {
-  if (s.reason) return [sp(`“${tidy(s.reason)}”`, 'faint')];
-  if (s.kind === 'switch' && s.reason_source === null && s.to?.kind !== 'off_board') return [sp('사유 대기', 'warn')];
-  return [];
-}
-
-/** TRAIL의 시각과 기호 열 폭 */
-const TRAIL_TIME_W = 8;
-
-const timeCell = (s: TrailItem, now: Date): Cell =>
-  cell(TRAIL_TIME_W, [sp(padStartCells(trailTime(s.at, now), 5), 'faint'), sp(` ${GLYPH[s.kind]}`, 'faint')]);
-
-/**
- * TRAIL의 내용. 90칸 이상이면 표(한 항목 한 줄: 시각 | 출발지 → 도착지 | 사유), 좁으면 항목마다 도착지, 출발지, 사유.
- * airy면 항목 사이에 빈 줄, wrapWhy면(airy일 때) 사유를 두 줄까지 꺾는다.
- */
-function trailRows(v: View, now: Date, iw: number, airy = true, wrapWhy = false): Row[] {
+/** TRAIL의 내용. h는 보이는 줄 수 */
+function trailRows(v: View, now: Date, iw: number, h: number): Row[] {
   if (!v.trail.length) return [text1(iw, [sp('아직 기록된 전환이 없습니다', 'faint')])];
-  const tw = TRAIL_TIME_W;
-  if (iw >= 90) {
-    const pw = Math.floor((iw - tw) * 0.62), ww = iw - tw - pw;
-    return v.trail.map((s) => {
-      const route = s.from ? [...placeSpans(s.from), sp('  →  ', 'faint'), ...placeSpans(s.to)] : placeSpans(s.to);
-      return R([timeCell(s, now), cell(pw, route, { right: [sp('  ', 'faint')] }), cell(ww, whySpans(s))]);
-    });
-  }
-  const out: Row[] = [];
-  v.trail.forEach((s, i) => {
-    if (i && airy) out.push(R([]));
-    out.push(R([timeCell(s, now), cell(iw - tw, placeSpans(s.to))]));
-    // 출발지는 바로 앞 건(시간으로 앞, 목록에서 다음)의 도착지와 다를 때만
-    const before = v.trail[i + 1];
-    if (s.from && (!before || placeText(before.to) !== placeText(s.from))) out.push(R([cell(tw), cell(iw - tw, [sp('← ', 'faint'), sp(placeText(s.from), 'faint')])]));
-    if (wrapWhy && airy && s.reason) {
-      wrap(`“${tidy(s.reason)}”`, iw - tw, 2).forEach((l) => out.push(R([cell(tw), cell(iw - tw, [sp(l, 'faint')])])));
-      return;
-    }
-    const why = whySpans(s);
-    if (why.length) out.push(R([cell(tw), cell(iw - tw, why)]));
-  });
-  return out;
+  return trailLines(v.trail, now, iw, h).map((l) => R([cell(iw, l)]));
 }
 
 // ---- 정리할 것: LEFT OPEN, 그 아래 STALE와 PROPOSALS 소제목 ----
@@ -596,10 +558,8 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
       metrics.top.attn = r.top; metrics.max.attn = r.max; metrics.page.attn = Math.max(1, Math.floor((h - topH) / 3));
       return r.lines;
     };
-    /** TRAIL. 항목 사이 빈 줄을 둔 채로 다 들어가면 그 모양, 아니면 촘촘하게 */
-    const trailRegion = (w: number, h: number, wrapWhy = false): Line[] => {
-      const airy = trailRows(v, f.now, w - 2, true, wrapWhy);
-      const r = region(w, h, trailHead(v.trail.length), airy.length <= h - topH ? airy : trailRows(v, f.now, w - 2, false), ui.top.trail, air0);
+    const trailRegion = (w: number, h: number): Line[] => {
+      const r = region(w, h, trailHead(v.trail.length), trailRows(v, f.now, w - 2, h - topH), ui.top.trail, air0);
       metrics.top.trail = r.top; metrics.max.trail = r.max; metrics.page.trail = r.page;
       return r.lines;
     };
@@ -633,7 +593,7 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
         const content = boardOf(lw, d, 1 + g2, air).lines;
         const left = [...attnRegion(lw, at.full, at.a), ...blanks(gap + g1, lw), ...boardRegion(H - at.full - gap - g1, content, lw, air)];
         Object.assign(placement, { kind: 'rail', detail: d, spare: rest, air: air.band === 1 });
-        return joinCols([left, trailRegion(tw, H, true)], [lw, tw], W);
+        return joinCols([left, trailRegion(tw, H)], [lw, tw], W);
       }
       return null;
     };
@@ -657,7 +617,7 @@ export function layout(f: Frame): { screen: Screen; metrics: Metrics; placement:
         placement.kind = 'band';
         const aw = Math.floor((W - 1) * 0.6), tw = W - 1 - aw;
         const band = attnOf(aw);
-        const trailNeed = trailRows(v, f.now, tw - 2).length + topH;
+        const trailNeed = trailRows(v, f.now, tw - 2, H).length + topH;
         // 다 들어가면 rail과 같이 남는 줄을 펼침과 구역 사이 빈 줄에 쓴다(다 들어가지 않으면 아래)
         const fit = (d: Detail) => {
           const a = attnOf(aw, d >= 1);

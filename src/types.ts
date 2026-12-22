@@ -146,8 +146,8 @@ export interface Mirror {
 // ---- 화면용 JSON: koguma view (계약 6절) ----
 export interface NowPlace extends Place { session_id: string; since: string }
 export interface LastBoardTask { task_id: string | null; project: string | null; epic: string | null; task: string | null }
-/** 전환 기록의 한쪽. 보드 밖과 task 미정은 그 자리에서 낸 제안의 글이 label이다 */
-export interface TrailPlace extends Place { label: string | null }
+/** 전환 기록의 한쪽. 보드 밖과 task 미정은 그 자리에서 낸 제안의 글이 label이고, 보드 밖의 그 제안이 채택되었으면 adopted가 그 에픽이다 */
+export interface TrailPlace extends Place { label: string | null; adopted: { epic_id: string; project: string } | null }
 export interface TrailItem {
   id: string; at: string; kind: SwitchKind; from: TrailPlace | null; to: TrailPlace | null;
   reason: string | null; reason_source: ReasonSource | null;

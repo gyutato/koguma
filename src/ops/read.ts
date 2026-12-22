@@ -70,6 +70,16 @@ export function returnShape(r: TaskSession | null): Return | null {
   return r ? { host: r.host, here: r.here, session_id: r.session_id, command: r.command } : null;
 }
 
+/** 이 글의 제안이 채택되어 된 에픽(task로 채택되었으면 그 task의 에픽). 같은 글로 두 번 낸 제안은 한쪽만 채택되므로 글로 찾는다. */
+function adoptedEpic(db: DatabaseSync, label: string): TrailPlace['adopted'] {
+  return maybe(db.prepare(`SELECT e.id, p.name project FROM proposal r
+    LEFT JOIN task t ON r.adopted_ref = 't' || t.id
+    JOIN epic e ON e.id = t.epic_id OR r.adopted_ref = 'e' || e.id
+    JOIN project p ON p.id = e.project_id
+    WHERE r.state = 'adopted' AND r.text = ? ORDER BY r.id DESC LIMIT 1`).get(label),
+    (r) => ({ epic_id: fmtId('epic', num(r, 'id')), project: text(r, 'project') })) ?? null;
+}
+
 /** 전환 기록의 한쪽. 보드 밖과 task 미정은 그 자리에서 낸 제안의 글을 label로 붙인다. */
 function trailPlace(db: DatabaseSync, kind: PlaceKind, epicId: number | null, taskId: number | null, sessionId: string | null, at: string): TrailPlace {
   const info = placeInfo(db, kind, epicId, taskId);
@@ -77,7 +87,7 @@ function trailPlace(db: DatabaseSync, kind: PlaceKind, epicId: number | null, ta
     ? maybe(db.prepare('SELECT text FROM proposal WHERE session_id = ? AND source = ? AND created_at <= ? ORDER BY id DESC LIMIT 1')
       .get(sessionId, kind, at), (r) => text(r, 'text')) ?? null
     : null;
-  return { ...info, label };
+  return { ...info, label, adopted: kind === 'off_board' && label ? adoptedEpic(db, label) : null };
 }
 
 export function switchInfo(db: DatabaseSync, w: SwitchRow): TrailItem {

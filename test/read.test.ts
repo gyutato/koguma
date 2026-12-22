@@ -210,3 +210,23 @@ test('show: W1의 순서(최근 전환, 하다 만 task, Doing, Todo, Backlog, D
   assert.match(text, /e\d+ {2}qua \/ 장기 task 추적기 {2}끝냄 0, 남음 2/);
   assert.match(text, /e\d+ {2}rest-api \/ 코드베이스 개선 {2}끝냄 1, 남음 2/);
 });
+
+test('trail의 보드 밖: 그 제안이 채택되었으면 그 에픽이 adopted다. 같은 글로 두 번 낸 제안도 같다', async () => {
+  const { db } = fresh('2026-12-16T00:00:00Z');
+  await work('A', { off_board: true, propose: '알림 봇' });
+  later(10);
+  await work('B', { off_board: true, propose: '사진 정리' });
+  later(10);
+  await work('C', { off_board: true, propose: '알림 봇' });
+  const offs = async () => ops.view.run(ctxOf(db)).trail.map((w) => [w.to?.label, w.to?.adopted]);
+  for (const [, adopted] of await offs()) assert.equal(adopted, null);
+  const e = tx(db, true, () => B.createEpic(ctxOf(db), { project: 'bots', title: '알림', done_when: '온다' }));
+  const t = tx(db, true, () => B.createTask(ctxOf(db), { epic_id: e.id, title: '형식' }));
+  const adopt = db.prepare("UPDATE proposal SET state = 'adopted', adopted_ref = ? WHERE id = (SELECT min(id) FROM proposal WHERE text = ?)");
+  adopt.run(`e${e.id}`, '알림 봇');
+  adopt.run(`t${t.id}`, '사진 정리');
+  const to = { epic_id: `e${e.id}`, project: 'bots' };
+  const got = await offs();
+  assert.ok(got.length >= 2);
+  for (const [label, adopted] of got) assert.deepEqual(adopted, to, `${label}`);
+});
