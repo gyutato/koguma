@@ -1,0 +1,9 @@
+title: 긴 공백 뒤 새로 시작. 여섯 시간이 넘게 지난 뒤의 첫 입력
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 5, on: response_end, with: {S: A, 마지막 응답: 절반까지 했습니다.}}
+  - {after: 420, on: user_prompt, with: {S: A, 입력: 다시 하자}}

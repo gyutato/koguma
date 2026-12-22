@@ -19,18 +19,26 @@ export interface Procedure { params?: string[]; steps: Step[] }
 /** 부르는 쪽의 선언. 실행기는 읽지 않는다. 의미는 명세의 머리에 있다 */
 export interface OpDecl { runs: string[]; forms: string[]; outside: boolean }
 export interface PortDecl { in: string[]; out: string[]; adapter: string; text?: { of: string; export: string; with: unknown[] } }
-export interface TriggerDecl { actor: string; entry: string[]; direct: boolean }
+export interface TriggerDecl {
+  actor: string; entry: string[]; direct: boolean;
+  input: unknown[]; env: Record<string, string>; answer?: string; by?: string;
+}
 export interface FlowStep {
   if?: string;
   port?: string; op?: string; run?: string; start?: string;
   choice?: string; source?: string[]; options?: string[];
-  condition?: string; seen_by?: string[];
+  condition?: string; seen_by?: string[]; holds?: string; given?: Record<string, string>; store?: string;
 }
-export interface Sample { bindings: Record<string, string[]>; steps: { after: number; op: string }[] }
+/** 표본이나 scenario의 한 걸음: 시계를 after분 밀고, op를 부르거나(op) 출발점을 일으킨다(on). 둘 다 없으면 시계만 민다 */
+export interface Move { after: number; op?: string; by?: string; on?: string; with?: Record<string, string> }
+export interface Sample { bindings: Record<string, string[]>; steps: Move[] }
+export interface Scenario { title: string; steps: Move[] }
+/** simulator의 화면 설정 */
+export interface SimDecl { session: string; fresh: string; tables: string[]; values: Record<string, string> }
 export interface Spec {
   views?: Record<string, string>; procedures?: Record<string, Procedure>;
   ops?: Record<string, OpDecl>; ports?: Record<string, PortDecl>; triggers?: Record<string, TriggerDecl>; flows?: Record<string, FlowStep[]>;
-  config?: { table: string; key: string; value: string }; sample?: Sample;
+  config?: { table: string; key: string; value: string }; sample?: Sample; sim?: SimDecl;
 }
 
 /** 이름에 묶인 값과 돌려주는 값. */
@@ -85,6 +93,14 @@ export function moveSql(step: Step & { move: string }): string {
 export const names = (sql: string): string[] => [...sql.matchAll(/:([A-Za-z_]\w*)/g)].map(([, k = '']) => k);
 
 export const exprSql = (expr: string): string => `SELECT (${expr.trim()}) AS v`;
+
+/** 이 연결에서 읽기만 한다. views와 env, :now를 쓸 수 있다. */
+export function ask(db: DatabaseSync, spec: Spec, sql: string, env: Env, given: Values = {}): Values[] {
+  statements(db, spec);
+  db.prepare('UPDATE env SET now = ?, host = ?').run(env.now ?? null, env.host ?? null);
+  const p: Values = { ...given, now: env.now ?? null };
+  return db.prepare(sql).all(Object.fromEntries(names(sql).map((k) => [k, p[k] ?? null])));
+}
 
 /**
  * procedure 하나를 돌린다. transaction은 부른 쪽이 연다.

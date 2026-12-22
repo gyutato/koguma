@@ -2,6 +2,9 @@
 // <..>, {..}, $.. 가 든 값은 그때그때 달라지는 값이고, [..] 안은 있을 수도 없을 수도 있다.
 import type { Args } from '../types.ts';
 
+/** 선택지 가운데 아무것도 하지 않는 것 */
+export const NOTHING = 'none';
+
 export interface Value { text: string; dynamic: boolean }
 interface Slot { value: Value; optional: boolean }
 interface Option { name: string; value: Value | null; optional: boolean }
@@ -121,4 +124,14 @@ export function argsOf(c: Command, bindings: Record<string, string[]>, every: bo
     }
   }
   return [...out.values()];
+}
+
+/** 명령 줄을 CLI에 넘길 argv로. */
+export const argvOf = (line: string): string[] => [...tokens(line, 0)].map((t) => value(t).text);
+
+/** 값 하나를 명령 줄에 적는 글로. 줄바꿈과 따옴표가 섞인 값은 한 줄에 담을 수 있게 고친다. */
+export function quote(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (/^[^\s[\]`|"'<>{}-][^\s[\]`|"'<>]*$/.test(t)) return t;
+  return t.includes('"') ? `'${t.replaceAll("'", '’')}'` : `"${t}"`;
 }

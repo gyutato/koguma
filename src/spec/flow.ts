@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { get, isArray } from '../narrow.ts';
-import { argsOf, commandsIn, covers, holes, parseForm, parseLine, show } from './command.ts';
+import { NOTHING, argsOf, commandsIn, covers, holes, parseForm, parseLine, show } from './command.ts';
 import type { Command } from './command.ts';
 import type { FlowStep, PortDecl, Spec } from './engine.ts';
 import { crashed } from './sample.ts';
@@ -13,7 +13,7 @@ import type { Lab, Registry, Seen } from './sample.ts';
 // build한 것의 맨 위(build/, dist/). 글(plugin/)은 그 바깥의 repo에 있다
 const BUILT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = 'koguma';
-const NOTHING = 'none', ANY = '*';
+const ANY = '*';
 
 /** 출발점에서 op 하나나 procedure 하나에 이르는 길. seen은 그 명령 줄을 표본에서 돌려 본 것이다 */
 export interface Path { trigger: string; how: string; op: string | null; command: Command | null; roots: Set<string>; fired: Set<string>; landed: Set<string> }

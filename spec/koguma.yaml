@@ -31,6 +31,9 @@
 #     text: {of: op, export: 함수, with: [둘째 인자]} 그 op의 결과를 글로 바꾸는 port다. 검사가 adapter의 함수를 불러 실제 글을 얻는다
 #   triggers: 일의 출발점의 닫힌 목록. actor(일으키는 쪽), entry(process의 진입: hook <이름>, CLI의 첫 낱말, 설치 script),
 #     direct: true는 사용자가 명령을 직접 친 것이다. 다른 출발점과 구분해 "계기가 직접 입력뿐인 것"을 계산한다
+#     input: entry마다 hook이 stdin으로 받는 JSON, env: hook process의 환경 변수. '<칸>'은 일으킬 때 채우는 값, '[<칸>]'은 없을 수도 있는 값이다
+#     answer: 이 출발점이 도는 동안 바깥(claude -p)이 돌려주는 글, by: process의 진입이 없는 출발점을 일으키는 명령 줄
+#     simulator는 이것으로 실제 hook을 부른다. entry가 hook이 아니고 by도 없으면 flow의 op를 위에서부터 부른다
 #   flows: 출발점에서 일어나는 일. 위에서 아래로 일어난다. 단계의 낱말은 하나이고, if는 사람이 읽는 조건이다(검사는 참일 수도 거짓일 수도 있다고 본다)
 #     port: <이름>        SQL이 아닌 것을 부른다
 #     op: <명령 줄>       op를 부른다. '*'는 모든 op를 어떤 인자로든 부를 수 있다는 뜻이다
@@ -40,8 +43,12 @@
 #                         source는 그 선택지를 알려 주는 글이다: 파일, 글을 내는 port(text가 있는 것), 결과에 명령 줄이 들어 있는 op.
 #                         글에 나오는 명령과 options가 어긋나면 위반이다
 #     condition: <글>     시간이 지나는 것만으로 참이 되는 조건. seen_by는 그것을 알아차리는 op나 trigger다. 조건 스스로는 아무것도 부르지 않는다
+#                         holds는 지금 그 조건이 참인 것들의 목록(SQL)이다. store: local이면 이 머신의 local.db에서 읽고, given은 먼저 board.db에서 읽어 이름에 묶는 값이다.
+#                         보여 주기 위한 것이고 판정에는 쓰이지 않는다
 #   config: 설정 table과 그 key, value column
-#   sample: 검사가 메모리 DB에서 돌려 보는 표본. bindings는 <..>에 넣을 값(목록이면 하나씩 다 넣어 본다), steps는 {after: 지난 분, op: 명령 줄}.
+#   sim: simulator의 화면. session과 fresh는 지금 세션과 새 세션이 들어가는 칸의 이름, tables는 보여 줄 순서, values는 칸에 넣을 수 있는 값(SQL)
+#   걸음(sample의 steps와 scenario 파일의 steps가 같은 모양이다): {after: 지난 분, op: 명령 줄, by: 일으킨 출발점} 또는 {after, on: 출발점, with: {칸: 값}}. after만 있으면 시계만 민다
+#   sample: 검사가 메모리 DB에서 돌려 보는 표본. bindings는 <..>에 넣을 값(목록이면 하나씩 다 넣어 본다), steps는 op만 쓴다.
 #     검사는 steps를 두 번 돌린다: 전부 한 번, 직접 입력이 아닌 출발점의 flow에 있는 명령 줄만 한 번. 뒤의 것에서 일어난 일만 닿는 것으로 센다
 
 views:
@@ -1593,6 +1600,21 @@ procedures:
 
 # ---- 부르는 쪽 ----
 
+# simulator(koguma spec sim)가 보여 줄 것
+sim:
+  session: S
+  fresh: 새 S
+  tables: [focus, task, session, switch, proposal, epic, project, dump_item, task_session, hook_session, session_local]
+  values:
+    S: SELECT id AS value, kind || ', ' || place AS label FROM session ORDER BY id
+    P: SELECT id AS value, kind || ', ' || place AS label FROM session ORDER BY id
+    task: SELECT 't' || id AS value, title || ' (' || state || ')' AS label FROM task ORDER BY id
+    epic: SELECT 'e' || id AS value, title || ' (' || status || ')' AS label FROM epic ORDER BY id
+    proposal: SELECT 'r' || id AS value, text || ' (' || kind || ', ' || source || ', ' || state || ')' AS label FROM proposal ORDER BY state <> 'pending', id
+    dump: SELECT 'd' || id AS value, text AS label FROM dump_item ORDER BY id
+    project: SELECT name AS value, '' AS label FROM project ORDER BY id
+    설정: SELECT key AS value, COALESCE(value, '') AS label FROM settings ORDER BY key
+
 ops:
   # hook과 요약 process가 부르는 것
   hook.prompt: {runs: [hook_prompt], forms: ['--session-id <S> [--host <host>] [--spawned] [--parent-session-id <P>] [--sort]']}
@@ -1678,17 +1700,49 @@ ports:
   open_store: {in: [KOGUMA_HOME], out: [board_db, local_db], adapter: src/db.ts}
 
 triggers:
-  every_op: {actor: system}
-  session_start: {actor: claude_code, entry: [hook session-start]}
-  session_clear: {actor: user, entry: [hook session-start]}
-  session_compact: {actor: claude_code, entry: [hook session-start]}
-  user_prompt: {actor: user, entry: [hook prompt]}
-  sort_prompt: {actor: user, entry: [hook prompt]}
-  injected_prompt: {actor: claude_code, entry: [hook prompt]}
-  response_end: {actor: claude_code, entry: [hook stop]}
-  interrupt: {actor: user, entry: [hook interrupt]}
-  session_end: {actor: user, entry: [hook session-end]}
-  summarize: {actor: system, entry: [hook summarize]}
+  every_op: {actor: system, by: count}
+  session_start:
+    actor: claude_code
+    entry: [hook session-start]
+    input: [{session_id: <S>, source: <시작한 방식>, cwd: <일하는 폴더>}]
+    env: {CLAUDE_PID: <pid>, KOGUMA_PARENT_SESSION: '[<P>]'}
+  session_clear:      # 한 번의 /clear가 이전 세션의 끝과 새 세션의 시작을 잇달아 일으킨다
+    actor: user
+    entry: [hook session-end, hook session-start]
+    input: [{session_id: <S>, reason: clear}, {session_id: <새 S>, source: clear, cwd: <일하는 폴더>}]
+    env: {CLAUDE_PID: <pid>}
+  session_compact:
+    actor: claude_code
+    entry: [hook session-start]
+    input: [{session_id: <S>, source: compact, cwd: <일하는 폴더>}]
+    env: {CLAUDE_PID: <pid>}
+  user_prompt:
+    actor: user
+    entry: [hook prompt]
+    input: [{session_id: <S>, prompt: <입력>, cwd: <일하는 폴더>}]
+    env: {CLAUDE_PID: <pid>, KOGUMA_PARENT_SESSION: '[<P>]'}
+  sort_prompt:
+    actor: user
+    entry: [hook prompt]
+    input: [{session_id: <S>, prompt: '/koguma:sort', cwd: <일하는 폴더>}]
+    env: {CLAUDE_PID: <pid>}
+  injected_prompt:
+    actor: claude_code
+    entry: [hook prompt]
+    input: [{session_id: <S>, prompt: '<task-notification>끝난 작업</task-notification>', cwd: <일하는 폴더>}]
+  response_end:
+    actor: claude_code
+    entry: [hook stop]
+    input: [{session_id: <S>, last_assistant_message: <마지막 응답>, background_tasks: [{status: '[<도는 작업>]'}]}]
+  interrupt:
+    actor: user
+    entry: [hook interrupt]
+    input: [{session_id: <S>, background_tasks: [{status: '[<도는 작업>]'}]}]
+  session_end:
+    actor: user
+    entry: [hook session-end]
+    input: [{session_id: <S>, reason: <끝난 까닭>, background_tasks: [{status: '[<도는 작업>]'}]}]
+  summarize: {actor: system, entry: [hook summarize], input: [{}], answer: '[<요약>]'}
   time_passes: {actor: clock}
   board_open: {actor: user, entry: [board]}
   rev_watch: {actor: user, entry: [watch]}
@@ -1717,6 +1771,7 @@ flows:
       if: 띄운 세션이 아니다
   # /clear로 session id가 바뀌었다
   session_clear:
+    - start: session_end
     - op: local session --session-id <S> [--cwd <폴더>] [--transcript-path <파일>]
     - port: detect_spawn
     - op: local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P>
@@ -1852,16 +1907,30 @@ flows:
   time_passes:
     - condition: 응답을 마친 지 wait_grace_min이 지나 세션이 일하는 중이 아니게 된다
       seen_by: [every_op, hook.prompt, session.bind]
+      holds: SELECT id FROM session WHERE responding = 0 AND last_response_at IS NOT NULL AND id NOT IN (SELECT id FROM session_working)
     - condition: 응답 끝을 놓친 세션이 마지막 입력에서 두 시간이 지나 일하는 중이 아니게 된다
       seen_by: [every_op, hook.prompt, session.bind]
+      holds: SELECT id FROM session WHERE responding = 1 AND id NOT IN (SELECT id FROM session_working)
     - condition: 마지막 입력에서 idle_gap_hours가 지나 다음 입력이 새로 시작이 된다
       seen_by: [hook.prompt]
+      holds: |
+        SELECT id FROM session WHERE kind = 'user' AND last_input_at = (SELECT MAX(last_input_at) FROM session WHERE kind = 'user')
+          AND CAST(round(unixepoch(:now, 'subsec') * 1000) AS INTEGER) - CAST(round(unixepoch(last_input_at, 'subsec') * 1000) AS INTEGER)
+            > 3600000 * COALESCE((SELECT CAST(value AS REAL) FROM settings WHERE key = 'idle_gap_hours'), 6)
     - condition: 내려놓은 지 park_stale_days가 지나 오래 내려놓은 task가 된다
       seen_by: [count, view, show, sort.queue, hook.prompt]
+      holds: |
+        SELECT 't' || id FROM task WHERE state = 'park' AND parked_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now,
+          '-' || (COALESCE((SELECT CAST(value AS REAL) FROM settings WHERE key = 'park_stale_days'), 7) * 86400) || ' seconds')
     - condition: 마지막 기록에서 keep_days가 지난 hook_session 행이 지워진다
       seen_by: [local.hook]
+      store: local
+      given: {days: "COALESCE((SELECT CAST(value AS REAL) FROM settings WHERE key = 'keep_days'), 30)"}
+      holds: SELECT session_id FROM hook_session WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || (:days * 86400) || ' seconds')
     - condition: /clear로 끝난 지 5분이 지나 이어받을 세션이 아니게 된다
       seen_by: [local.cleared]
+      store: local
+      holds: SELECT session_id FROM hook_session WHERE end_reason = 'clear' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-300 seconds')
 
   board_open:
     - op: settings get
@@ -1895,7 +1964,15 @@ sample:
     task: [t1, t2, t3, t4, t5]
     proposal: [r1, r2, r3, r4, r5]
     dump: d1
-    pid: '100'
+    pid: '999999'
+    새 S: [D, E]
+    시작한 방식: [startup, resume]
+    일하는 폴더: /sim
+    입력: 일하자
+    마지막 응답: 여기까지 했습니다.
+    도는 작업: running
+    끝난 까닭: [other, logout, prompt_input_exit]
+    요약: "다음: 이어서 할 일\n이유: 하던 일이라서"
     설정: [trail_keep, theme, summary_model]
     값: ['20', dark]
     수: '5'

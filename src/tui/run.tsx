@@ -26,7 +26,7 @@ export type BoardIO = {
   now?: Date | undefined;
 };
 
-const num = (v: unknown): number | undefined => {
+export const num = (v: unknown): number | undefined => {
   if (typeof v === 'number') return v;
   if (typeof v !== 'string') return undefined;
   const n = Number(v);
@@ -39,7 +39,7 @@ const num = (v: unknown): number | undefined => {
  * 살아 있는 화면의 dark와 light는 띠의 색을 그 배경에서 계산한다. terminal theme과 --once의 dark, light는 묻지 않는다.
  * 답이 없거나 묻지 않으면 auto는 dark, 띠는 DEFAULT_BG 기준이다.
  */
-export async function pickTheme(args: BoardArgs, io: BoardIO): Promise<Theme> {
+export async function pickTheme(args: BoardArgs, io: Partial<BoardIO>): Promise<Theme> {
   if (args.theme === true) throw new ThemeError('--theme에 이름이 없습니다');
   const env = io.env ?? process.env;
   const { choice, noColor } = chooseTheme({ flag: typeof args.theme === 'string' ? args.theme : undefined, noColor: Boolean(args.no_color), env, setting: io.setting });

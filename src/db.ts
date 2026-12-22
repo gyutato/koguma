@@ -6,8 +6,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { text } from './narrow.ts';
 import { run } from './spec/engine.ts';
+import type { Env, Spec } from './spec/engine.ts';
 import { loadSpec } from './spec/load.ts';
-import type { Ctx, ErrorCode } from './types.ts';
+import type { Args, Ctx, ErrorCode } from './types.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -16,13 +17,27 @@ export class KogumaError extends Error {
   constructor(code: ErrorCode, message: string) { super(message); this.code = code; }
 }
 
+/** 저장소, 시계, host를 갈아 끼운 것. simulator(src/spec/world.ts)만 쓴다. */
+export interface Store {
+  board: DatabaseSync; local: DatabaseSync; now: string; host: string;
+  spec: Spec; trace: NonNullable<Env['trace']>;
+  /** op를 부를 때마다 */
+  called(op: string, args: Args): void;
+}
+let stand: Store | null = null;
+/** 갈아 끼운다. null이면 실제 저장소로 돌아간다. 끼운 동안에는 실제 저장소의 위치를 묻는 것(home)부터 실패한다. */
+export function useStore(s: Store | null): void { stand = s; }
+export function inStore(): Store | null { return stand; }
+
 export function home(): string {
+  if (stand) throw new Error('갈아 끼운 저장소에서는 실제 저장소의 위치를 쓰지 않습니다.');
   return process.env.KOGUMA_HOME || join(homedir(), 'Library', 'Application Support', 'koguma');
 }
-export function host(): string { return process.env.KOGUMA_HOST || 'mac'; }
+export function host(): string { return stand ? stand.host : process.env.KOGUMA_HOST || 'mac'; }
 
 /** 현재 시각(UTC ISO 8601). 테스트는 KOGUMA_NOW로 옮긴다. */
 export function now(): string {
+  if (stand) return stand.now;
   return process.env.KOGUMA_NOW ? new Date(process.env.KOGUMA_NOW).toISOString() : new Date().toISOString();
 }
 export function minutesBetween(a: string, b: string): number { return Math.floor((new Date(b).getTime() - new Date(a).getTime()) / 60000); }
@@ -37,6 +52,7 @@ function open(file: string): DatabaseSync {
 }
 
 export function openBoard(): DatabaseSync {
+  if (stand) return stand.board;
   if (board && opened === home()) return board;
   closeAll();
   mkdirSync(home(), { recursive: true });
@@ -51,6 +67,7 @@ export const LOCAL_SCHEMA = `CREATE TABLE IF NOT EXISTS session_local (
 
 /** 이 머신에만 두는 것(cwd, transcript_path). 원본에도 export에도 넣지 않는다. */
 export function openLocal(): DatabaseSync {
+  if (stand) return stand.local;
   openBoard();
   if (local) return local;
   local = open(join(home(), 'local.db'));

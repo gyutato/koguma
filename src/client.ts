@@ -3,7 +3,7 @@
 import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { KogumaError, host, now, openBoard, openLocal, tx } from './db.ts';
+import { inStore, KogumaError, host, now, openBoard, openLocal, tx } from './db.ts';
 import { leftCount, settleLeft } from './board.ts';
 import { SpecError } from './spec/engine.ts';
 import type { Spec } from './spec/engine.ts';
@@ -52,7 +52,10 @@ export async function call(op: string, args: Args = {}): Promise<unknown> {
   const db = openBoard();
   const ctx: Ctx = { db, now: now(), host: host() };
   if (def.local) ctx.local = openLocal();
-  return perform(loadSpec(), op, def, ctx, args);
+  const stand = inStore();
+  if (!stand) return perform(loadSpec(), op, def, ctx, args);
+  stand.called(op, args);
+  return perform(stand.spec, op, def, { ...ctx, trace: stand.trace }, args);
 }
 
 /** op가 부를 수 있는 procedure를 명세의 runs로 묶은 문맥. 명세에 없는 op는 부르지 못한다. */

@@ -1,0 +1,9 @@
+title: 처음 연결. 보드에 task를 만들고, 새 세션의 첫 입력을 그 task에 연결한다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {after: 1, on: user_prompt, with: {S: A, 입력: trace 추적을 이어서 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 5, on: response_end, with: {S: A, 마지막 응답: 요청의 경로를 절반까지 따라갔습니다.}}
+  - {after: 1, on: user_prompt, with: {S: A, 입력: 계속하자}}

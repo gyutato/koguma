@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { entries, ERROR_CODES, getOpt, isArray, isIn } from '../narrow.ts';
-import type { FlowStep, OpDecl, PortDecl, Procedure, Sample, Spec, Step, TriggerDecl } from './engine.ts';
+import type { FlowStep, Move, OpDecl, PortDecl, Procedure, Sample, Scenario, SimDecl, Spec, Step, TriggerDecl } from './engine.ts';
 
 /** repo에서는 spec/, build한 것에서는 출력 폴더의 spec/ (scripts/build.sh가 복사한다) */
 export const SPEC_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'spec', 'koguma.yaml');
@@ -76,32 +76,60 @@ function portDecl(at: string, v: unknown): PortDecl {
 }
 
 function triggerDecl(at: string, v: unknown): TriggerDecl {
-  const f = fields(at, v, ['actor', 'entry', 'direct']);
-  return { actor: str(at, 'actor', f('actor')), entry: optList(at, 'entry', f('entry')), direct: f('direct') === true };
+  const f = fields(at, v, ['actor', 'entry', 'direct', 'input', 'env', 'answer', 'by']), input = f('input') ?? [];
+  const out: TriggerDecl = {
+    actor: str(at, 'actor', f('actor')), entry: optList(at, 'entry', f('entry')), direct: f('direct') === true,
+    input: isArray(input) ? input : bad(at, 'input은 목록이어야 합니다'), env: dict(at, 'env', f('env') ?? {}),
+  };
+  if (out.input.length && out.input.length !== out.entry.length) bad(at, 'input은 entry마다 하나씩이어야 합니다');
+  if (f('answer') !== undefined) out.answer = str(at, 'answer', f('answer'));
+  if (f('by') !== undefined) out.by = str(at, 'by', f('by'));
+  return out;
 }
 
 const FLOW_WORDS = ['port', 'op', 'run', 'start', 'choice', 'condition'] as const;
 function flowStep(at: string, v: unknown): FlowStep {
   const words = FLOW_WORDS.filter((w) => getOpt(v, w) !== undefined), word = words[0];
   if (words.length !== 1 || word === undefined) return bad(at, `flow의 낱말은 하나여야 합니다 (${words.join(', ') || '없음'})`);
-  const f = fields(at, v, ['if', word, ...(word === 'choice' ? ['source', 'options'] : word === 'condition' ? ['seen_by'] : [])]);
+  const f = fields(at, v, ['if', word, ...(word === 'choice' ? ['source', 'options'] : word === 'condition' ? ['seen_by', 'holds', 'given', 'store'] : [])]);
   const out: FlowStep = { [word]: str(at, word, f(word)) };
   if (f('if') !== undefined) out.if = str(at, 'if', f('if'));
   if (word === 'choice') Object.assign(out, { source: list(at, 'source', f('source')), options: list(at, 'options', f('options')) });
-  if (word === 'condition') out.seen_by = list(at, 'seen_by', f('seen_by'));
+  if (word === 'condition') Object.assign(out, { seen_by: list(at, 'seen_by', f('seen_by')), holds: str(at, 'holds', f('holds')), given: dict(at, 'given', f('given') ?? {}), store: str(at, 'store', f('store') ?? 'board') });
   return out;
 }
 
+/** 표본과 scenario가 함께 쓰는 걸음들. */
+function moves(where: string, steps: unknown): Move[] {
+  if (!isArray(steps)) return bad(where, 'steps는 목록이어야 합니다');
+  return steps.map((s, i) => {
+    const at = `${where} step ${i + 1}`, f = fields(at, s, ['after', 'op', 'by', 'on', 'with']), after = Number(f('after') ?? 0);
+    if (!(after >= 0)) bad(at, 'after는 0 이상의 분이어야 합니다');
+    if (f('op') !== undefined && f('on') !== undefined) bad(at, 'op와 on은 하나만 적습니다');
+    const out: Move = { after };
+    for (const k of ['op', 'by', 'on'] as const) if (f(k) !== undefined) out[k] = str(at, k, f(k));
+    if (f('with') !== undefined) out.with = dict(at, 'with', f('with'));
+    return out;
+  });
+}
+
 function sampleDecl(v: unknown): Sample {
-  const f = fields('sample', v, ['bindings', 'steps']), steps = f('steps');
-  if (!isArray(steps)) return bad('sample', 'steps는 목록이어야 합니다');
+  const f = fields('sample', v, ['bindings', 'steps']);
   return {
     bindings: each('sample.bindings', f('bindings'), (at, x) => (isArray(x) ? list(at, '값', x) : [str(at, '값', x)])),
-    steps: steps.map((s, i) => {
-      const at = `sample step ${i + 1}`, g = fields(at, s, ['after', 'op']);
-      return { after: Number(g('after') ?? 0), op: str(at, 'op', g('op')) };
-    }),
+    steps: moves('sample', f('steps')),
   };
+}
+
+function simDecl(v: unknown): SimDecl {
+  const f = fields('sim', v, ['session', 'fresh', 'tables', 'values']);
+  return { session: str('sim', 'session', f('session')), fresh: str('sim', 'fresh', f('fresh')), tables: list('sim', 'tables', f('tables')), values: dict('sim', 'values', f('values')) };
+}
+
+/** scenario 파일의 글. 걸음의 모양은 명세의 sample과 같다. */
+export function parseScenario(source: string): Scenario {
+  const f = fields('scenario', parse(source), ['title', 'steps']);
+  return { title: str('scenario', 'title', f('title') ?? ''), steps: moves('scenario', f('steps')) };
 }
 
 export function validate(raw: unknown): Spec {
@@ -116,7 +144,7 @@ export function validate(raw: unknown): Spec {
       steps: steps.map((s, i) => step(`${name} step ${i + 1}`, s, names)),
     };
   }
-  fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'flows', 'config', 'sample']);
+  fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'flows', 'config', 'sample', 'sim']);
   const out: Spec = {
     views: dict('views', 'views', getOpt(raw, 'views') ?? {}), procedures,
     ops: each('ops', getOpt(raw, 'ops'), opDecl), ports: each('ports', getOpt(raw, 'ports'), portDecl),
@@ -129,6 +157,7 @@ export function validate(raw: unknown): Spec {
     out.config = { table: str('config', 'table', f('table')), key: str('config', 'key', f('key')), value: str('config', 'value', f('value')) };
   }
   if (sample !== undefined) out.sample = sampleDecl(sample);
+  if (getOpt(raw, 'sim') !== undefined) out.sim = simDecl(getOpt(raw, 'sim'));
   return out;
 }
 

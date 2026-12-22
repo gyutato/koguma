@@ -1,0 +1,16 @@
+title: 전환과 사유. 다른 세션에서 다른 task를 시작하고, 넘어온 까닭을 적고, 요약 process가 떠난 task의 다음 행동을 적는다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {op: task add --epic e1 --title "정의 정리", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 5, on: response_end, with: {S: A, 마지막 응답: 미들웨어까지 따라갔습니다. 다음은 저장소 층입니다.}}
+  - {after: 20, on: session_start, with: {S: B, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: B, 입력: 정의부터 정리하자}}
+  - {op: session bind --session B --task t2, by: user_prompt}
+  - {op: switch reason "용어가 헷갈려서" --session B, by: user_prompt}
+  - after: 3
+    on: response_end
+    with: {S: B, 마지막 응답: 용어를 정리했습니다., 요약: "다음: 저장소 층의 경로 따라가기\n이유: 미들웨어까지 확인했으므로"}

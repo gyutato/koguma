@@ -1,5 +1,6 @@
 // koguma <묶음> <동작> [위치 인자] [--옵션 값]. op 이름은 "묶음.동작" 또는 한 단어다.
 // 위치 인자는 args._ 배열로, --done-when 은 args.done_when 으로 넘긴다. 값이 없는 옵션은 true다.
+import { readFileSync } from 'node:fs';
 import { KogumaError, openBoard, rev } from './db.ts';
 import { call, ops } from './client.ts';
 import { get } from './narrow.ts';
@@ -22,6 +23,14 @@ export function parse(argv: string[]): CliArgs {
   return args;
 }
 
+/** argv에서 op와 인자를 가른다. */
+export function resolve(argv: string[], reg: Record<string, unknown>): { name: string; args: CliArgs } {
+  const [first = '', second] = argv;
+  if (second && !second.startsWith('--') && reg[`${first}.${second}`]) return { name: `${first}.${second}`, args: parse(argv.slice(2)) };
+  if (reg[first]) return { name: first, args: parse(argv.slice(1)) };
+  throw new KogumaError('invalid', `없는 명령입니다: ${argv.slice(0, 2).join(' ')}`);
+}
+
 async function readStdin(): Promise<string> {
   let s = '';
   for await (const chunk of process.stdin) s += chunk;
@@ -41,6 +50,23 @@ export async function main(argv: string[]): Promise<void> {
     process.exit(0);
   }
   if (first === 'watch') return watch();
+  if (first === 'spec' && second === 'run') {
+    const { _: [file], json } = parse(argv.slice(2));
+    if (!file) { console.log('koguma spec run <scenario 파일> [--json]'); process.exitCode = 1; return; }
+    try {
+      const [{ loadSpec, parseScenario }, { World, reportText }] = [await import('./spec/load.ts'), await import('./spec/world.ts')];
+      const scenario = parseScenario(readFileSync(file, 'utf8')), world = new World(loadSpec());
+      const reports = await world.play(scenario.steps);
+      if (json) console.log(JSON.stringify({ title: scenario.title, reports, tables: Object.fromEntries([...world.tables()].map(([t, { rows }]) => [t, rows])) }, null, 2));
+      else console.log([scenario.title, ...reports.map((r, i) => reportText(world.spec, r, i + 1))].join('\n\n'));
+    } catch (e) { console.log(`scenario를 돌리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`); process.exitCode = 1; }
+    return;
+  }
+  // simulator(ink). 저장소를 열기 전에 갈라져 실제 보드는 읽지도 않는다
+  if (first === 'spec' && second === 'sim') {
+    process.exitCode = await (await import('./tui/sim/main.ts')).run(parse(argv.slice(2)));
+    return;
+  }
   if (first === 'spec') {
     const r = await (await import('./spec/check.ts')).cli((await import('./spec/load.ts')).loadSpec(), await ops(), argv.slice(1));
     console.log(r.text);
@@ -64,11 +90,7 @@ export async function main(argv: string[]): Promise<void> {
       console.log('koguma: ' + Object.keys(reg).sort().join(', ') + ', hook session-start|prompt|stop|interrupt|session-end|summarize, watch, board, spec');
       return;
     }
-    let name, rest;
-    if (second && !second.startsWith('--') && reg[`${first}.${second}`]) { name = `${first}.${second}`; rest = argv.slice(2); }
-    else if (reg[first]) { name = first; rest = argv.slice(1); }
-    else throw new KogumaError('invalid', `없는 명령입니다: ${argv.slice(0, 2).join(' ')}`);
-    const args = parse(rest);
+    const { name, args } = resolve(argv, reg);
     const result = await call(name, args);
     // name은 위에서 reg에 있는 것을 확인했다
     const def = reg[name]!;

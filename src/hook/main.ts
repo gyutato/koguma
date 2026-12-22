@@ -27,6 +27,7 @@ export interface HookOptions {
   ps?: () => PsTable;
   spawnSummary?: (env: Env) => void;
   runClaude?: RunClaude;
+  log?: typeof logError;
 }
 /** runHook 안에서 hook마다 넘기는 것. env, ps, spawnSummary는 기본값이 채워져 있다 */
 export interface HookContext {
@@ -34,13 +35,14 @@ export interface HookContext {
   ps: () => PsTable;
   spawnSummary: (env: Env) => void;
   runClaude?: RunClaude;
+  log: typeof logError;
 }
 
 /**
- * opts는 테스트용이다: env(환경 변수), ps(process 표를 돌려주는 함수), spawnSummary(요약 process 띄우기), runClaude(요약 호출).
+ * opts는 테스트용이다: env(환경 변수), ps(process 표를 돌려주는 함수), spawnSummary(요약 process 띄우기), runClaude(요약 호출), log(실패를 적는 곳). simulator도 이것으로 바깥을 갈아 끼운다.
  */
 export async function runHook(name: string | undefined, stdinText: string, opts: HookOptions = {}): Promise<string> {
-  const o: HookContext = { env: process.env, ps: psTable, spawnSummary, ...opts };
+  const o: HookContext = { env: process.env, ps: psTable, spawnSummary, log: logError, ...opts };
   try {
     if (o.env.KOGUMA_INNER === '1') return '';   // 요약용 claude -p 안에서 다시 돌지 않는다
     const input: unknown = stdinText && stdinText.trim() ? JSON.parse(stdinText) : {};
@@ -48,7 +50,7 @@ export async function runHook(name: string | undefined, stdinText: string, opts:
     const hook = HOOKS[String(name)];
     return hook ? ((await hook(input, o)) ?? '') : '';
   } catch (e) {
-    logError(name, e);
+    o.log(name, e);
     return '';
   }
 }

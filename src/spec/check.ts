@@ -302,7 +302,7 @@ function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
 }
 
 // ---- CLI: koguma spec check | table <table.column> | who <table.column 또는 op> ----
-const USAGE = 'koguma spec check | table <table.column> | who <table.column 또는 op>';
+const USAGE = 'koguma spec check | table <table.column> | who <table.column 또는 op> | run <scenario 파일> [--json] | sim [scenario 파일]';
 const listed = (items: Iterable<string>) => [...items].join(', ') || '없음';
 
 export async function cli(spec: Spec, registry: Registry, [cmd, arg = '']: string[]): Promise<{ text: string; ok: boolean }> {

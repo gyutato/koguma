@@ -1,0 +1,18 @@
+title: 정리 대화. 하다 만 task와 제안을 하나씩 고른다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {op: task add --epic e1 --title "정의 정리", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {on: user_prompt, with: {S: A, 입력: 북마크 bot은 어떨까}}
+  - {op: session bind --session A --off-board --propose "북마크 요약 알림 bot", by: user_prompt}
+  - {after: 30, on: session_start, with: {S: B, 시작한 방식: startup}}
+  - {on: sort_prompt, with: {S: B}}
+  - {op: session bind --session B --tidy, by: sort_prompt}
+  - {op: view, by: sort_prompt}
+  - {op: sort queue, by: sort_prompt}
+  - {after: 1, op: task set t1 --state park --resume-when "다음 주", by: sort_prompt}
+  - {op: proposal dump r1, by: sort_prompt}
+  - {op: count, by: sort_prompt}

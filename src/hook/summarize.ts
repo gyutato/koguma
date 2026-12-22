@@ -7,7 +7,6 @@ import { call } from '../client.ts';
 import { home } from '../db.ts';
 import { get, getOpt, isArray } from '../narrow.ts';
 import type { Env, HookContext } from './main.ts';
-import { logError } from './log.ts';
 
 const TAIL_BYTES = 128 * 1024;
 const LIMIT = { next_step: 80, next_why: 60 };
@@ -87,10 +86,10 @@ export async function summarize(input: unknown, o: HookContext): Promise<string>
       const parsed = parseSummary(await run(summaryPrompt(t, text), model, o.env));
       if (parsed) await call('task.autonext', { task: t.task_id, session_id: t.session_id, ...parsed });
     } catch (e) {
-      logError('summarize', e);
+      o.log('summarize', e);
     } finally {
       // 같은 응답은 한 번만 요약한다. 실패나 "없음"인 것을 응답이 끝날 때마다 다시 부르지 않기 위해서다
-      await call('local.hook', { session_id: t.session_id, summarized_for: t.last_response_at ?? '' }).catch((e) => logError('summarize', e));
+      await call('local.hook', { session_id: t.session_id, summarized_for: t.last_response_at ?? '' }).catch((e) => o.log('summarize', e));
     }
   }
   return '';

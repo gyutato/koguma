@@ -1,0 +1,14 @@
+title: 내려놓고 돌아옴. 여드레 뒤에는 오래 내려놓은 task가 되어 있다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 30, on: user_prompt, with: {S: A, 입력: 여기까지}}
+  - {op: task park --session A --next "저장소 층부터 따라가기" --why "미들웨어는 끝남" --resume-when "다음 주 배포 뒤", by: user_prompt}
+  - {on: response_end, with: {S: A, 마지막 응답: 내려놓았습니다.}}
+  - {after: 11520}
+  - {on: session_start, with: {S: B, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: B, 입력: trace 추적으로 돌아가자}}
+  - {op: session bind --session B --task t1, by: user_prompt}

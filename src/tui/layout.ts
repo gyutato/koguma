@@ -59,12 +59,12 @@ export const FLASH_MS = 2000;
  */
 type Air = { band: 0 | 1; top: 0 | 1 };
 
-const sp = (t: string, role: Role): Span => ({ t: tidy(t), role });
+export const sp = (t: string, role: Role): Span => ({ t: tidy(t), role });
 const two = (n: number) => String(n).padStart(2, '0');
-const cell = (w: number, left: Span[] = [], o: Partial<Omit<Cell, 'w' | 'left'>> = {}): Cell => ({ w, left, ...o });
+export const cell = (w: number, left: Span[] = [], o: Partial<Omit<Cell, 'w' | 'left'>> = {}): Cell => ({ w, left, ...o });
 const lineW = (l: Line) => l.reduce((n, c) => n + c.w, 0);
 const spansW = (s: Span[]) => s.reduce((n, x) => n + width(x.t), 0);
-const blank = (w: number): Line => [cell(w)];
+export const blank = (w: number): Line => [cell(w)];
 const blanks = (n: number, w: number): Line[] => Array.from({ length: n }, () => blank(w));
 
 /** 폭 w를 n개로 나눈다(사이 gap). 나머지는 뒤쪽 열에 준다. */
@@ -97,7 +97,7 @@ function padRow(w: number, r: Row): Line {
 }
 
 /** 열들을 세로 가는 선(│)으로 잇는다. 열 k의 폭은 widths[k]다. 짧은 열은 빈 줄로 채운다. 합이 w보다 좁으면 오른쪽을 비운다. */
-function joinCols(cols: Line[][], widths: number[], w: number): Line[] {
+export function joinCols(cols: Line[][], widths: number[], w: number): Line[] {
   const h = Math.max(0, ...cols.map((c) => c.length));
   const out: Line[] = [];
   for (let i = 0; i < h; i++) {
@@ -164,7 +164,7 @@ function skeleton(l: Line | undefined, w: number): Line {
   return l.map((c) => (isRule(c) ? c : cell(c.w)));
 }
 
-function windowLines(lines: Line[], h: number, w: number, wn: Win): Line[] {
+export function windowLines(lines: Line[], h: number, w: number, wn: Win): Line[] {
   const out: Line[] = [];
   if (wn.up) out.push([cell(w, [sp(`  ↑ ${wn.top}줄 위`, 'faint')])]);
   out.push(...lines.slice(wn.start, wn.end));

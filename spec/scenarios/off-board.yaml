@@ -1,0 +1,14 @@
+title: 보드 밖의 일을 채택. 새 일이 제안함에 들어가고, 채택하면 그 세션의 자리가 task가 된다. 그 뒤 /clear를 해도 이어진다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 12, on: session_start, with: {S: B, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: B, 입력: 북마크를 요약해 알려 주는 bot을 만들자}}
+  - {op: session bind --session B --off-board --propose "북마크 요약 알림 bot", by: user_prompt}
+  - {after: 1, on: user_prompt, with: {S: B, 입력: 지금 하겠다. 하루 한 번 알림이 오면 끝이다}}
+  - {op: proposal adopt r1 --session B --done-when "하루 한 번 알림이 온다" --project bookmark, by: user_prompt}
+  - {after: 10, on: session_clear, with: {S: B, 새 S: C}}
+  - {after: 1, on: user_prompt, with: {S: C, 입력: 알림 시각을 정하자}}

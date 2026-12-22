@@ -89,6 +89,7 @@ export function openLab(spec: Spec, registry: Registry, schemaSql: string, enumC
   const steps: Lab['steps'] = [];
   for (const s of spec.sample?.steps ?? []) {
     now += s.after * 60000;
+    if (s.op === undefined) throw new SpecError('sample의 step에는 op만 적습니다.');
     const command = parseLine(s.op, names);
     if (!command) throw new SpecError(`sample의 명령 줄을 읽을 수 없습니다: ${s.op}`);
     if (only && !only(command)) continue;
