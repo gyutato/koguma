@@ -12,7 +12,7 @@ koguma는 사용자가 벌여 둔 일(에픽과 task)과 일 사이의 전환을
 요청을 처리하기 전에 입력을 보드와 대조한다.
 - task 하나로 좁혀지면 말없이 `koguma session bind --session {S} --task <task_id>`
 - 에픽은 맞는데 맞는 task가 없으면 `koguma session bind --session {S} --epic <epic_id> --propose "<작업 한 줄>"`
-- 보드에 없는 새 일이면 `koguma session bind --session {S} --off-board --propose "<새 일 한 줄>"` 뒤 "보드 밖"을 따른다.
+- 보드에 없는 새 일이면 `koguma session bind --session {S} --off-board --propose "<새 일 한 줄>"` 뒤 "보드 밖"을 따른다. 결과를 보고 멈춰야 하므로 이 명령은 조사나 작업 명령과 묶지 않고 혼자 부른다.
 - 후보가 여럿이면 번호를 붙여 묻는다: "`koguma` 어느 task인지 하나로 좁히지 못했습니다. 어느 것입니까? [1] ... [2] ... [3] 다른 일". 답을 받으면 `--by asked`를 붙여 연결한다.
 - 명령어 하나를 묻는 것 같은 짧은 일이면 `--unrelated`. 인사, 고맙다는 말, 방금 한 질문에 대한 답처럼 일이 아닌 입력에는 아무것도 하지 않는다.
 - bind 결과(JSON)를 따른다: verdict가 switch이고 needs_reason이 true면 "이유", return이나 start면 "돌아옴", mirror가 있으면 "보드 밖". 그 밖에는 말없이 요청을 처리한다.
@@ -26,7 +26,7 @@ koguma는 사용자가 벌여 둔 일(에픽과 task)과 일 사이의 전환을
 답변을 다음 행동(here.next_step)에서 시작한다. 작업 내용으로 다루고 보드나 전환은 말하지 않는다. 사유를 묻지도 닫지도 않는다(`switch reason`을 부르지 않는다). 입력이 구체적인 요청이면 그 요청이 먼저다.
 
 ## 보드 밖 (bind 결과에 mirror가 있을 때)
-요청을 처리하지 말고 멈춘 뒤 mirror와 proposal의 값으로 이렇게 되묻는다. 조사(을/를)는 받침에 맞춰 하나만 쓰고, minutes_ago가 0이면 "방금"이라고 쓰며, last_board_task가 null이면 첫 줄을 뺀다:
+요청을 처리하지 말고 멈춘 뒤 mirror와 proposal의 값으로 이렇게 되묻는다. 답변에는 이 되묻기만 쓴다. 조사 결과, 계획, 작업에 대한 다른 질문을 함께 쓰면 되묻기가 묻히므로, 그것은 답을 받은 뒤에 한다. 조사(을/를)는 받침에 맞춰 하나만 쓰고, minutes_ago가 0이면 "방금"이라고 쓰며, last_board_task가 null이면 첫 줄을 뺀다:
 `koguma` qua / sqlite 추적기 구상을 12분 전에 열어 둔 채 넘어왔습니다.
 지금 착수한 에픽은 3개, 하다 만 task는 3개, 정리할 것은 5개입니다.
 "북마크 요약 알림 봇"을 제안함에 적어 두었습니다.
