@@ -55,7 +55,7 @@ for (const file of SCENARIOS) {
       assert.deepEqual(r.notes, [], file);
       writeFileSync(box.answer, plan.next?.answer ?? '');
       for (const l of plan.launches) {
-        const env = { ...box.env, KOGUMA_NOW: r.at, KOGUMA_HOST: 'mac', ...('hook' in l ? l.env : {}) };
+        const env = { ...box.env, KOGUMA_NOW: r.at, KOGUMA_HOST: 'mac', ...('hook' in l ? l.env : r.caller === null ? {} : { [spec.roles?.env ?? '']: r.caller }) };
         const p = 'hook' in l ? start(env, ['hook', l.hook], JSON.stringify(l.input)) : start(env, l.argv);
         if ('hook' in l) { if (p.stdout.trim()) told.push(String(getOpt(get(JSON.parse(p.stdout), 'hookSpecificOutput'), 'additionalContext'))); }
         else if (p.status !== 0) { const e = get(JSON.parse(p.stdout), 'error'); errors.push(`${String(get(e, 'code'))}: ${String(get(e, 'message'))}`); }

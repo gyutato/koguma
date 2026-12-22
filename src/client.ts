@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inStore, KogumaError, host, now, openBoard, openLocal, tx } from './db.ts';
 import { leftCount, settleLeft } from './board.ts';
 import { SpecError } from './spec/engine.ts';
+import { refusal } from './spec/role.ts';
 import type { Spec } from './spec/engine.ts';
 import { loadSpec } from './spec/load.ts';
 import type { Args, Ctx, OpDef } from './types.ts';
@@ -58,6 +59,21 @@ export async function call(op: string, args: Args = {}): Promise<unknown> {
   const result = perform(stand.spec, op, def, { ...ctx, trace: stand.trace }, args);
   stand.returned(result);
   return result;
+}
+
+/**
+ * CLI로 들어온 op를 부른다. caller(부른 세션의 id)의 성격으로 부를 수 없는 명령이면 보드를 바꾸기 전에 거절한다.
+ * caller가 없거나 보드에 없는 세션이면 막지 않는다. hook과 요약 process는 call을 바로 부른다.
+ */
+export async function callFrom(caller: string | undefined, asked: boolean, op: string, args: Args): Promise<unknown> {
+  const spec = inStore()?.spec ?? loadSpec();
+  if (caller && spec.roles) {
+    const [table, column] = spec.roles.column.split('.');
+    const kind = openBoard().prepare(`SELECT ${column} AS kind FROM ${table} WHERE id = ?`).get(caller)?.['kind'];
+    const why = kind == null ? null : refusal(spec, { kind: String(kind), id: caller }, op, args, asked);
+    if (why !== null) throw new KogumaError('not_allowed', why);
+  }
+  return call(op, args);
 }
 
 /** op가 부를 수 있는 procedure를 명세의 runs로 묶은 문맥. 명세에 없는 op는 부르지 못한다. */

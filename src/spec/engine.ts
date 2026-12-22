@@ -26,11 +26,14 @@ export interface TriggerDecl {
 export interface FlowStep {
   if?: string;
   port?: string; op?: string; run?: string; start?: string;
-  choice?: string; source?: string[]; options?: string[];
+  choice?: string; source?: string[]; roles?: string[]; options?: string[];
   condition?: string; seen_by?: string[]; holds?: string; given?: Record<string, string>; store?: string;
 }
+/** 세션의 성격마다 스스로 부를 수 있는 명령(role.ts). 의미는 명세의 머리에 있다 */
+export interface Role { name: string; asked: boolean; may: string[] }
+export interface Roles { column: string; env: string; self: string; kinds: Record<string, Role> }
 /** 표본이나 scenario의 한 걸음: 시계를 after분 밀고, op를 부르거나(op) 출발점을 일으킨다(on). 둘 다 없으면 시계만 민다 */
-export interface Move { after: number; op?: string; by?: string; on?: string; with?: Record<string, string> }
+export interface Move { after: number; op?: string; by?: string; as?: string; on?: string; with?: Record<string, string> }
 export interface Sample { bindings: Record<string, string[]>; steps: Move[] }
 export interface Scenario { title: string; steps: Move[] }
 /** simulator의 화면 설정 */
@@ -39,7 +42,7 @@ export interface SimDecl { session: string; fresh: string; tables: string[]; val
 export interface Known { why: string; gaps: Record<string, string[]> }
 export interface Spec {
   views?: Record<string, string>; procedures?: Record<string, Procedure>;
-  ops?: Record<string, OpDecl>; ports?: Record<string, PortDecl>; triggers?: Record<string, TriggerDecl>; flows?: Record<string, FlowStep[]>;
+  ops?: Record<string, OpDecl>; ports?: Record<string, PortDecl>; triggers?: Record<string, TriggerDecl>; roles?: Roles; flows?: Record<string, FlowStep[]>;
   config?: { table: string; key: string; value: string }; sample?: Sample; sim?: SimDecl; known?: Known[];
 }
 

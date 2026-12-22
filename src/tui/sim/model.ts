@@ -102,6 +102,7 @@ export function commandForm(world: World, session: string, form: string, by: str
   const names = Object.keys(world.spec.ops ?? {}), found = parseLine(form, names);
   if (!found) throw new Error(`명령으로 읽을 수 없다: ${form}`);
   const c: Command = parseForm(found.op, form.split(' ').slice(found.op.split('.').length).join(' '));
+  const as = world.spec.triggers?.[by]?.direct ? {} : { as: session };
   const fields: Field[] = [], filled: ((v: (string | null)[]) => Value | null | undefined)[] = [];
   const slot = (value: Value | null, optional: boolean, label: string) => {
     if (value?.dynamic) {
@@ -119,7 +120,7 @@ export function commandForm(world: World, session: string, form: string, by: str
     build: (values) => {
       const words = c.words.flatMap((w, i) => { const v = filled[i]?.(values); return v ? [{ ...w, value: v }] : []; });
       const options = c.options.flatMap((o, i) => { const v = filled[c.words.length + i]?.(values); return v === undefined ? [] : [{ ...o, value: v }]; });
-      return { move: { after: 0, op: show({ op: c.op, words, options }), by } };
+      return { move: { after: 0, op: show({ op: c.op, words, options }), by, ...as } };
     },
   };
 }

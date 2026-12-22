@@ -33,6 +33,7 @@ export function help(spec: Spec): string {
   return [
     'koguma <묶음> <동작> [인자] [--옵션 값]', '',
     '<..>는 값, [..]는 생략할 수 있는 것이다. 모든 명령은 직접 칠 수 있고, "부르는 쪽"은 그 밖에 무엇이 부르는지다.',
+    'Claude Code 세션이 부를 때는 세션의 성격마다 스스로 부를 수 있는 명령이 정해져 있다(koguma spec roles). 그 밖의 명령은 사용자가 대화에서 직접 시켰을 때 --asked를 붙인다.',
     '각 명령이 무엇을 바꾸는지의 규칙과 출발점의 뜻은 명세에 있다: koguma spec',
     ...triggers.flatMap((t) => (t.does === undefined ? [] : ['', `koguma ${t.entry.join(', ')}`, `    ${t.does}`])),
     ...ops.filter(([name]) => !internal(name)).flatMap(block),
@@ -59,6 +60,8 @@ export function intro(): string {
     'koguma spec check',
     '    빠진 곳을 찾는다. 위반은 명세가 틀린 것(exit 1), 맹점은 부를 계기가 없는 명령이나 채워질 수 없는 값(새 것과 알고 둔 것을 나눈다),',
     '    강제되지 않는 선언은 이 검사가 사실인지 확인하지 못하는 부분이다.',
+    'koguma spec roles',
+    '    세션의 성격(작업, 무관, 정리 대화, 띄운 세션)마다 스스로 부를 수 있는 명령의 표.',
     'koguma spec who <op 또는 table.column>',
     '    그 명령을 부르는 출발점, 또는 그 값을 쓰는 곳과 읽는 곳.',
     'koguma spec table <table.column>',

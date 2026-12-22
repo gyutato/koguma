@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { resolve } from '../cli.ts';
-import { call, ops } from '../client.ts';
+import { callFrom, ops } from '../client.ts';
 import { KogumaError, LOCAL_SCHEMA, useStore } from '../db.ts';
 import type { Store } from '../db.ts';
 import { runHook } from '../hook/main.ts';
@@ -15,6 +15,7 @@ import { entries, getOpt, isArray } from '../narrow.ts';
 import type { Args } from '../types.ts';
 import { argvOf, covers, parseLine } from './command.ts';
 import { ask } from './engine.ts';
+import { askedOf } from './role.ts';
 import { onLanded } from './sample.ts';
 import type { Landing } from './sample.ts';
 import type { FlowStep, Move, Spec, Values } from './engine.ts';
@@ -84,6 +85,7 @@ const offers = (spec: Spec, options: string[], line: string): boolean => {
 function misattributed(spec: Spec, op: string, by: string | undefined): string | null {
   if (by === undefined || spec.triggers?.[by]?.direct) return null;
   if (!spec.triggers?.[by]) return `by가 trigger가 아닙니다: ${by} (${op})`;
+  if (askedOf(argvOf(op)).asked) return null;   // 사용자가 시킨 것은 선택지에 없어도 된다
   return offers(spec, (spec.flows?.[by] ?? []).flatMap((s) => s.options ?? []), op) ? null : `${by}의 선택지에 없는 명령입니다: ${op}`;
 }
 
@@ -123,7 +125,9 @@ export interface Report {
   /** 한 걸음 안에서 여러 번 바뀐 enum column이 지나간 값들. 앞뒤의 차이(changes)에는 나오지 않는다 */
   passed: { table: string; id: string; column: string; values: Values[string][] }[];
   /** 부른 명령이 누구의 선택이고, 그때 그 선택이 열려 있었는가 */
-  chosen: { by: string; actor: string; open: boolean; options: string[] } | null;
+  chosen: { by: string; actor: string; open: boolean; asked: boolean; options: string[] } | null;
+  /** 명령을 부른 세션. 사람이 직접 쳤거나 알 수 없으면 null이고, 성격으로 판정하지 않는다 */
+  caller: string | null;
   /** 돈 출발점들과 hook이 읽은 환경 변수의 이름 */
   ran: string[]; env: string[];
 }
@@ -182,7 +186,7 @@ export class World {
   private async take(move: Move): Promise<Report> {
     const plan = planOf(this.spec, move), registry = await ops();   // 칸이 비었으면 아무것도 바꾸지 않고 여기서 실패한다
     this.clock += move.after * 60000;
-    const before = this.tables(), report: Report = { move, at: this.now, calls: [], changes: [], told: [], results: [], notes: [], passed: [], chosen: this.chosen(move), ran: [], env: [] };
+    const before = this.tables(), report: Report = { move, at: this.now, calls: [], changes: [], told: [], results: [], notes: [], passed: [], chosen: this.chosen(move), caller: this.caller(move), ran: [], env: [] };
     let during = move.on ?? '';
     this.landings = [];
     const store: Store = {
@@ -221,7 +225,7 @@ export class World {
     report.changes = changesOf(before, this.tables());
     report.passed = passedIn(this.landings);
     if (move.on !== undefined) this.offer(move.on, move.with ?? {}, report);
-    if (!report.calls.length && !report.notes.length && (move.op ?? move.on) !== undefined) report.notes.push('부른 op가 없다');
+    if (!report.calls.length && !report.results.length && !report.notes.length && (move.op ?? move.on) !== undefined) report.notes.push('부른 op가 없다');
     this.moves.push(move);
     this.reports.push(report);
     return report;
@@ -230,23 +234,30 @@ export class World {
   private async cli(argv: string[], registry: Record<string, unknown>, report: Report): Promise<void> {
     const line = argv.join(' ');
     try {
-      const { name, args } = resolve(argv, registry);
+      const from = askedOf(argv), { name, args } = resolve(from.argv, registry);
       if (this.spec.ops?.[name]?.outside) { report.notes.push(`${name}은(는) DB 밖의 파일을 다루므로 여기서는 부르지 않는다`); return; }
-      report.results.push({ line, result: await call(name, args) });
+      report.results.push({ line, result: await callFrom(report.caller ?? undefined, from.asked, name, args) });
     } catch (e) {
       report.results.push({ line, error: e instanceof KogumaError ? `${e.code}: ${e.message}` : `internal: ${e instanceof Error ? e.message : String(e)}` });
     }
+  }
+
+  /** 이 명령을 부른 세션: as, 없으면 by를 마지막으로 일으킨 세션. */
+  private caller({ op, by, as }: Move): string | null {
+    if (op === undefined || by === undefined || this.spec.triggers?.[by]?.direct) return null;
+    return as ?? this.moves.findLast((m) => m.on === by)?.with?.[this.spec.sim?.session ?? ''] ?? null;
   }
 
   /** 이 명령을 고른 쪽과, 그때 이 명령의 세션에 열려 있던 선택. */
   private chosen(move: Move): Report['chosen'] {
     const { op, by } = move, t = by === undefined ? undefined : this.spec.triggers?.[by];
     if (op === undefined || by === undefined || !t) return null;
-    if (t.direct) return { by, actor: t.actor, open: true, options: [] };
-    const words = argvOf(op), all = [...this.open].filter(([s]) => words.includes(s)).flatMap(([, c]) => c), here = all.length ? all : [...this.open.values()].flat();
+    const { argv: words, asked } = askedOf(argvOf(op));
+    if (t.direct || asked) return { by, actor: t.actor, open: true, asked, options: [] };
+    const all = [...this.open].filter(([s]) => words.includes(s)).flatMap(([, c]) => c), here = all.length ? all : [...this.open.values()].flat();
     const mine = here.filter((c) => c.trigger === by && !c.silent), found = mine.find((c) => offers(this.spec, c.options, op));
     const actor = found?.actor ?? (this.spec.flows?.[by] ?? []).find((s) => s.options && offers(this.spec, s.options, op))?.choice ?? t.actor;
-    return { by, actor, open: !!found, options: found?.options ?? [] };
+    return { by, actor, open: !!found, asked, options: found?.options ?? [] };
   }
 
   /** 이 출발점이 연 선택을 그 세션에 적는다. 글을 내는 port가 없는 선택(파일이 알려 주는 대화)은 다음 선택이 열려도 남는다. */
@@ -366,6 +377,7 @@ export function chosenText(spec: Spec, r: Report): string | null {
   const { chosen: c } = r;
   if (!c) return r.move.op === undefined ? null : '누가 불렀는지 적혀 있지 않다';
   if (spec.triggers?.[c.by]?.direct) return `${c.actor}가 직접 쳤다 (${c.by})`;
+  if (c.asked) return `${c.actor}가 대화에서 직접 시켰다 (${c.by})`;
   return c.open ? `${c.actor}의 선택 (${c.by}). 고를 수 있던 것 ${c.options.length}개: ${c.options.join(' | ')}` : `${c.actor}의 선택 (${c.by}). 이 scenario에서 그 선택이 열린 적은 없다(미리 있던 일로 본다)`;
 }
 /** 오류로 멈춘 step과 그 조건. */

@@ -2,8 +2,10 @@
 // 위치 인자는 args._ 배열로, --done-when 은 args.done_when 으로 넘긴다. 값이 없는 옵션은 true다.
 import { readFileSync } from 'node:fs';
 import { KogumaError, openBoard, rev } from './db.ts';
-import { call, ops } from './client.ts';
+import { call, callFrom, ops } from './client.ts';
 import { get } from './narrow.ts';
+import { loadSpec } from './spec/load.ts';
+import { askedOf } from './spec/role.ts';
 
 /** CLI가 해석한 인자. 값은 문자열이거나 true다. */
 export interface CliArgs { _: string[]; [key: string]: string | true | string[] }
@@ -94,8 +96,8 @@ export async function main(argv: string[]): Promise<void> {
       return;
     }
     const reg = await ops();
-    const { name, args } = resolve(argv, reg);
-    const result = await call(name, args);
+    const from = askedOf(argv), { name, args } = resolve(from.argv, reg);
+    const result = await callFrom(process.env[loadSpec().roles?.env ?? ''], from.asked, name, args);
     // name은 위에서 reg에 있는 것을 확인했다
     const def = reg[name]!;
     if (def.text && !args.json) console.log(def.text(result));

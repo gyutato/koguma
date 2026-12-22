@@ -88,6 +88,15 @@ export function covers(b: Command, a: Command): boolean {
     && b.options.every((x) => x.optional || a.options.some((o) => o.name === x.name && !o.optional));
 }
 
+/** op에 실제로 넘어온 인자를 명령으로. 없는 것(undefined, false)은 옵션이 없는 것이고, NULL도 넘긴 값이다. */
+export function commandOf(op: string, args: Args): Command {
+  const value = (v: unknown): Value => ({ text: String(v), dynamic: false });
+  return {
+    op, words: (args._ ?? []).map((v) => ({ value: value(v), optional: false })),
+    options: Object.entries(args).filter(([k, v]) => k !== '_' && v !== undefined && v !== false).map(([name, v]) => ({ name, value: v === true ? null : value(v), optional: false })),
+  };
+}
+
 /** 글로 되돌린다. */
 export const show = (c: Command): string => [
   c.op.replace('.', ' '), ...c.words.map((w) => w.value.text),

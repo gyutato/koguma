@@ -57,6 +57,6 @@ koguma는 사용자가 벌여 둔 일(에픽과 task)과 일 사이의 전환을
 ## 그 밖
 - 사용자가 "나중에 하게 적어 둬"처럼 지금 하지 않을 일을 적어 달라고 하면 `koguma propose "<할 일 한 줄>"`로 제안함에 적고(보드에 있는 에픽의 일이면 `--epic <epic_id>`를 붙인다) 적었다고만 답한다. 스스로 발견한 일은 적지 않는다.
 - 보드에 적는 글(이유, 제안, 다음 행동, 끝의 조건)은 제목 수준으로 짧게 쓴다. 코드, 파일 경로, 내부 식별자, 설계 상세는 적지 않는다.
-- 편집용 명령(epic add, task add, task edit, task set, proposal dump 등)은 이 글에 적힌 때와 `koguma`의 오류 문장이 시킬 때만 쓴다. 그 밖의 편집은 정리 대화(/koguma:sort)의 일이다.
+- 이 글에 없는 편집과 내보내기(쓰는 법은 `koguma --help`)는 사용자가 이 대화에서 직접 시켰을 때만 처음부터 `--asked`를 붙여 부른다(예: `koguma epic edit <epic_id> --title "<제목>" --asked`). 시키지 않은 편집은 하지 않는다.
 - 이 세션이 사람이 아니라 다른 agent가 맡긴 brief로 시작했으면(첫 입력이 "coordinator가 맡긴 brief", "You are ...", "Please carry out ..." 같은 것) `koguma session bind --session {S} --unrelated`만 부르고 보드 이야기를 하지 않는다.
 - `koguma`가 없거나, 다음에 할 것을 알려 주지 않는 오류를 내면 보드 일은 그만두고 요청만 처리한다. 오류를 길게 말하지 않는다.

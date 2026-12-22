@@ -3,9 +3,8 @@
 // 실제 hook이 없는 출발점(화면, 설치)은 견줄 것이 없으므로, 쓰지 않는 op만 적을 수 있게 한다.
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Args } from '../types.ts';
-import { covers, parseLine, show } from './command.ts';
-import type { Command, Value } from './command.ts';
+import { commandOf, covers, parseLine, show } from './command.ts';
+import type { Command } from './command.ts';
 import type { Move, Spec } from './engine.ts';
 import { parseScenario, SPEC_FILE } from './load.ts';
 import type { Registry } from './sample.ts';
@@ -13,15 +12,6 @@ import { holesIn, holesOf, World } from './world.ts';
 import type { Report } from './world.ts';
 
 const DIR = join(dirname(SPEC_FILE), 'scenarios');
-
-/** op에 실제로 넘어온 인자를 명령으로. 없는 것(undefined, false)은 옵션이 없는 것이고, NULL도 넘긴 값이다. */
-function commandOf(op: string, args: Args): Command {
-  const value = (v: unknown): Value => ({ text: String(v), dynamic: false });
-  return {
-    op, words: (args._ ?? []).map((v) => ({ value: value(v), optional: false })),
-    options: Object.entries(args).filter(([k, v]) => k !== '_' && v !== undefined && v !== false).map(([name, v]) => ({ name, value: v === true ? null : value(v), optional: false })),
-  };
-}
 
 const observed = (spec: Spec, trigger: string): boolean => !!spec.triggers?.[trigger]?.input.length;
 

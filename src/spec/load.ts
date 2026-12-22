@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { entries, ERROR_CODES, getOpt, isArray, isIn } from '../narrow.ts';
-import type { FlowStep, Known, Move, OpDecl, PortDecl, Procedure, Sample, Scenario, SimDecl, Spec, Step, TriggerDecl } from './engine.ts';
+import type { FlowStep, Known, Move, OpDecl, PortDecl, Procedure, Role, Roles, Sample, Scenario, SimDecl, Spec, Step, TriggerDecl } from './engine.ts';
 
 /** repo에서는 spec/, build한 것에서는 출력 폴더의 spec/ (scripts/build.sh가 복사한다) */
 export const SPEC_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'spec', 'koguma.yaml');
@@ -93,14 +93,29 @@ function triggerDecl(at: string, v: unknown): TriggerDecl {
   return out;
 }
 
+/** 묶음(YAML의 *이름)이 섞인 명령 줄의 목록을 편다. 줄을 다 지워 빈 묶음은 없는 것과 같다. */
+const lineList = (at: string, key: string, v: unknown): string[] => list(at, key, isArray(v) ? v.flat(Infinity).filter((x) => x !== null) : v);
+
+function rolesDecl(v: unknown): Roles {
+  const f = fields('roles', v, ['column', 'env', 'self', 'kinds']);
+  const out: Roles = {
+    column: str('roles', 'column', f('column')), env: str('roles', 'env', f('env')), self: str('roles', 'self', f('self')),
+    kinds: each('roles.kinds', f('kinds'), (at, x): Role => {
+      const k = fields(at, x, ['name', 'asked', 'may']), asked = k('asked');
+      return { name: str(at, 'name', k('name')), asked: typeof asked === 'boolean' ? asked : bad(at, 'asked는 true나 false여야 합니다'), may: lineList(at, 'may', k('may')) };
+    }),
+  };
+  return /^\w+\.\w+$/.test(out.column) ? out : bad('roles', 'column은 table.column이어야 합니다');
+}
+
 const FLOW_WORDS = ['port', 'op', 'run', 'start', 'choice', 'condition'] as const;
 function flowStep(at: string, v: unknown): FlowStep {
   const words = FLOW_WORDS.filter((w) => getOpt(v, w) !== undefined), word = words[0];
   if (words.length !== 1 || word === undefined) return bad(at, `flow의 낱말은 하나여야 합니다 (${words.join(', ') || '없음'})`);
-  const f = fields(at, v, ['if', word, ...(word === 'choice' ? ['source', 'options'] : word === 'condition' ? ['seen_by', 'holds', 'given', 'store'] : [])]);
+  const f = fields(at, v, ['if', word, ...(word === 'choice' ? ['source', 'roles', 'options'] : word === 'condition' ? ['seen_by', 'holds', 'given', 'store'] : [])]);
   const out: FlowStep = { [word]: str(at, word, f(word)) };
   if (f('if') !== undefined) out.if = str(at, 'if', f('if'));
-  if (word === 'choice') Object.assign(out, { source: list(at, 'source', f('source')), options: list(at, 'options', f('options')) });
+  if (word === 'choice') Object.assign(out, { source: list(at, 'source', f('source')), roles: optList(at, 'roles', f('roles')), options: lineList(at, 'options', f('options')) });
   if (word === 'condition') Object.assign(out, { seen_by: list(at, 'seen_by', f('seen_by')), holds: str(at, 'holds', f('holds')), given: dict(at, 'given', f('given') ?? {}), store: str(at, 'store', f('store') ?? 'board') });
   return out;
 }
@@ -109,11 +124,11 @@ function flowStep(at: string, v: unknown): FlowStep {
 function moves(where: string, steps: unknown): Move[] {
   if (!isArray(steps)) return bad(where, 'steps는 목록이어야 합니다');
   return steps.map((s, i) => {
-    const at = `${where} step ${i + 1}`, f = fields(at, s, ['after', 'op', 'by', 'on', 'with']), after = Number(f('after') ?? 0);
+    const at = `${where} step ${i + 1}`, f = fields(at, s, ['after', 'op', 'by', 'as', 'on', 'with']), after = Number(f('after') ?? 0);
     if (!(after >= 0)) bad(at, 'after는 0 이상의 분이어야 합니다');
     if (f('op') !== undefined && f('on') !== undefined) bad(at, 'op와 on은 하나만 적습니다');
     const out: Move = { after };
-    for (const k of ['op', 'by', 'on'] as const) if (f(k) !== undefined) out[k] = str(at, k, f(k));
+    for (const k of ['op', 'by', 'as', 'on'] as const) if (f(k) !== undefined) out[k] = str(at, k, f(k));
     if (f('with') !== undefined) out.with = dict(at, 'with', f('with'));
     return out;
   });
@@ -174,7 +189,7 @@ export function validate(raw: unknown): Spec {
     };
   }
   noCycle(procedures);
-  fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'flows', 'config', 'sample', 'sim', 'known']);
+  fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'roles', 'flows', 'config', 'sample', 'sim', 'known']);
   const out: Spec = {
     views: dict('views', 'views', getOpt(raw, 'views') ?? {}), procedures,
     ops: each('ops', getOpt(raw, 'ops'), opDecl), ports: each('ports', getOpt(raw, 'ports'), portDecl),
@@ -187,6 +202,7 @@ export function validate(raw: unknown): Spec {
     out.config = { table: str('config', 'table', f('table')), key: str('config', 'key', f('key')), value: str('config', 'value', f('value')) };
   }
   if (sample !== undefined) out.sample = sampleDecl(sample);
+  if (getOpt(raw, 'roles') !== undefined) out.roles = rolesDecl(getOpt(raw, 'roles'));
   if (getOpt(raw, 'sim') !== undefined) out.sim = simDecl(getOpt(raw, 'sim'));
   if (getOpt(raw, 'known') !== undefined) out.known = knownDecl(getOpt(raw, 'known'));
   return out;

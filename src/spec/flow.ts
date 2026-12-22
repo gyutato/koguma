@@ -7,6 +7,7 @@ import { get, isArray } from '../narrow.ts';
 import { NOTHING, argsOf, commandsIn, covers, holes, parseForm, parseLine, show } from './command.ts';
 import type { Command } from './command.ts';
 import type { FlowStep, PortDecl, Spec } from './engine.ts';
+import { mayOf } from './role.ts';
 import { crashed } from './sample.ts';
 import type { Lab, Registry, Seen } from './sample.ts';
 
@@ -14,6 +15,8 @@ import type { Lab, Registry, Seen } from './sample.ts';
 const BUILT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = 'koguma';
 const ANY = '*';
+/** 글에서 사용자가 시킨 명령에 붙이는 옵션(role.ts) */
+const ASKED = 'asked';
 
 /** 출발점에서 op 하나나 procedure 하나에 이르는 길. seen은 그 명령 줄을 표본에서 돌려 본 것이다 */
 export interface Path { trigger: string; how: string; op: string | null; command: Command | null; roots: Set<string>; fired: Set<string>; landed: Set<string>; by: Set<string> }
@@ -72,6 +75,32 @@ export function declared(spec: Spec, registry: Registry): string[] {
     if (!c) { out.push(`${at}: op가 아닌 명령 줄: ${line}`); continue; }
     if (!formsOf(spec, c.op).some((f) => covers(f, c))) out.push(`${at}: op ${c.op}의 어느 꼴(forms)과도 맞지 않는다: ${line}`);
     holesIn(at, c);
+  }
+  return [...out, ...tabled(spec)];
+}
+
+/** 성격마다의 표(roles)가 op의 꼴, 선택지와 맞는가. */
+function tabled(spec: Spec): string[] {
+  const out: string[] = [], names = Object.keys(spec.ops ?? {}), kinds = spec.roles?.kinds ?? {};
+  const choices = Object.entries(spec.flows ?? {}).flatMap(([t, steps]) => steps.flatMap((s, i) => (s.choice === undefined ? [] : [{
+    at: `${t} step ${i + 1}`, roles: s.roles ?? [], options: (s.options ?? []).flatMap((line) => parseLine(line, names) ?? []),
+  }])));
+  for (const [kind, { may }] of Object.entries(kinds)) {
+    const mine = mayOf(spec, kind), told = choices.filter((c) => c.roles.includes(kind)).flatMap((c) => c.options);
+    for (const line of may) {
+      const c = parseLine(line, names), at = `roles의 ${kind}`;
+      if (!c) { out.push(`${at}: op가 아닌 명령 줄: ${line}`); continue; }
+      if (!formsOf(spec, c.op).some((f) => covers(f, c))) out.push(`${at}: op ${c.op}의 어느 꼴(forms)과도 맞지 않는다: ${line}`);
+      // 같은 줄이 둘이면 하나를 지워도 그 명령이 막히지 않는다
+      if (mine.filter((x) => covers(x, c)).length > 1) out.push(`${at}: 다른 줄에 이미 들어 있다: ${line}`);
+      if (spec.ops?.[c.op]?.runs.length && !told.some((o) => covers(c, o))) out.push(`${at}: 이 성격의 어느 선택에도 없는 명령이다: ${line}`);
+    }
+  }
+  if (spec.roles) for (const { at, roles, options } of choices) {
+    if (!roles.length) out.push(`${at}: 어느 성격의 선택인지(roles)가 없다`);
+    for (const r of roles) if (!kinds[r]) out.push(`${at}: roles에 없는 성격: ${r}`);
+    const may = roles.flatMap((r) => mayOf(spec, r));
+    for (const o of options) if (!may.some((m) => covers(m, o))) out.push(`${at}의 선택지가 ${roles.join(', ')}의 표(roles)에 없다: ${show(o)}`);
   }
   return out;
 }
@@ -236,15 +265,22 @@ export async function compared(spec: Spec, lab: Lab, seen: Map<string, Seen[]>):
   }
   // 글은 명령의 일부만 적기도 한다("`switch reason`을 부르지 않는다"). 적힌 것이 모두 어느 option에 있으면 맞은 것이다
   const loose = (c: Command): Command => ({ ...c, words: c.words.map((w) => ({ ...w, optional: true })), options: c.options.map((o) => ({ ...o, optional: true })) });
-  for (const [source, commands] of texts) {
+  for (const [source, all] of texts) {
+    const asked = (c: Command) => c.options.some((o) => o.name === ASKED), commands = all.filter((c) => !asked(c));
+    for (const c of all.filter(asked)) {
+      const bare = { ...c, options: c.options.filter((o) => o.name !== ASKED) };
+      if (!formsOf(spec, c.op).some((f) => covers(f, bare))) out.add(`${source}의 명령이 op의 어느 꼴(forms)과도 맞지 않는다: ${show(c)}`);
+    }
     const options = choices.filter((c) => c.source.includes(source)).flatMap((c) => c.options);
-    for (const c of commands) if (!options.some((o) => covers(loose(o), c))) out.add(`${source}의 명령이 flow의 선택지에 없다: ${show(c)}`);
+    // 인자까지 그대로 부를 수 있는 꼴로 적혀 있으면 그 꼴이 선택지에 있어야 한다. 비슷한 선택지로 덮으면 글대로 부른 명령이 거절된다
+    const whole = (c: Command) => c.words.length + c.options.length > 0 && formsOf(spec, c.op).some((f) => covers(f, c));
+    for (const c of commands) if (!options.some((o) => covers(whole(c) ? o : loose(o), c))) out.add(`${source}의 명령이 flow의 선택지에 없다: ${show(c)}`);
   }
   // 거꾸로는 선택지가 반드시 요구하는 것이 글에 다 적혀 있어야 한다. 있을 수도 없을 수도 있는 것([..])은 묻지 않는다
   const needs = (o: Command, c: Command) => covers({ ...loose(c), words: c.words, options: c.options.map((x) => ({ ...x, optional: true })) },
     { ...o, words: o.words.filter((w) => !w.optional), options: o.options.filter((x) => !x.optional) });
   for (const { at, source, options } of choices) {
-    const commands = source.flatMap((s) => texts.get(s) ?? []);
+    const commands = source.flatMap((s) => texts.get(s) ?? []).filter((c) => !c.options.some((o) => o.name === ASKED));
     for (const o of options) if (!commands.some((c) => needs(o, c))) out.add(`${at}의 선택지가 글(${source.join(', ')})에 없다: ${show(o)}`);
   }
   return [...out];

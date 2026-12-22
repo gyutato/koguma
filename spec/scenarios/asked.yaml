@@ -1,0 +1,10 @@
+title: 스스로 하는 것과 시켜서 하는 것. 무관으로 표시한 세션이 스스로 한 편집은 거절되고, 사용자가 대화에서 직접 시킨 편집은 --asked로 된다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: git 명령 하나만 알려 줘}}
+  - {op: session bind --session A --unrelated, by: user_prompt}
+  - {op: task set t1 --state done, by: user_prompt}
+  - {after: 3, on: user_prompt, with: {S: A, 입력: 코드베이스 개선 에픽의 제목을 구조 정리로 바꿔 줘}}
+  - {op: epic edit e1 --title "구조 정리" --asked, by: user_prompt}

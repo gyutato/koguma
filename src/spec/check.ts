@@ -12,6 +12,7 @@ import { closure, compared, declared, exercised, flowing, idleOptions, indirect,
 import type { Path } from './flow.ts';
 import { conformed } from './conform.ts';
 import type { Conformity } from './conform.ts';
+import { rolesText } from './role.ts';
 import { openLab, outcome } from './sample.ts';
 import type { Lab, Registry } from './sample.ts';
 
@@ -149,7 +150,13 @@ function unbound(spec: Spec): string[] {
 
 /** 틀의 규칙 위반. 빈 배열이면 깨끗하다. */
 export function violations(spec: Spec, steps: StepAccess[] = analyze(spec), en: Record<string, string[]> = enums()): string[] {
-  const out = unbound(spec);
+  const out = unbound(spec), { roles } = spec;
+  if (roles) {
+    const values = en[roles.column] ?? [], kinds = Object.keys(roles.kinds);
+    if (!values.length) out.push(`roles의 column이 enum column이 아니다: ${roles.column}`);
+    for (const v of values) if (!kinds.includes(v)) out.push(`roles에 ${roles.column} = ${v}의 표가 없다`);
+    for (const k of kinds) if (values.length && !values.includes(k)) out.push(`roles에 ${roles.column}에 없는 값이 있다: ${k}`);
+  }
   for (const st of steps) {
     const at = `${st.proc} step ${st.index}`, { move } = st.step;
     const need = Object.keys(en).filter((c) => st.inserts.has(c.split('.')[0] ?? ''));
@@ -361,11 +368,12 @@ function unenforced(spec: Spec, a: Conformity): string[] {
     '  - forms: 옵션의 이름은 코드가 찾아보는 것과 맞춰 본다. 받는 값의 범위와 위치 인자의 수는 보지 않는다. outside인 op는 부르지 않으므로 아무것도 보지 않는다',
     '  - 선택지를 알려 주는 글: CLI의 이름이나 backtick 뒤에 적힌 명령만 찾는다. 산문으로 쓴 명령과, 언제 부르라고 하는지는 보지 않는다. port와 op가 내는 글은 표본에 나온 상태의 것만 본다',
     '  - 걸음의 by: 그 출발점의 선택지에 그 명령이 있는지만 본다. 그때 선택이 열려 있었는지는 spec run이 보여 준다',
+    ...(spec.roles ? [`  - roles: ${spec.roles.env}가 없거나 그 세션이 보드에 없으면 막지 않는다. --asked를 붙인 것이 정말 사용자가 시킨 것인지는 알지 못한다`] : []),
     '  - 코드가 op를 언제 부르고 op가 어느 procedure를 고르는지의 조건, 읽기만 하는 op의 규칙은 명세에 없다',
   ];
 }
 
-// ---- CLI: koguma spec check | table <table.column> | who <table.column 또는 op> ----
+// ---- CLI: koguma spec check | roles | table <table.column> | who <table.column 또는 op> ----
 const USAGE = '없는 명령이거나 인자가 빠졌습니다. 쓰는 법: koguma spec';
 const listed = (items: Iterable<string>) => [...items].join(', ') || '없음';
 
@@ -395,6 +403,7 @@ export async function cli(spec: Spec, registry: Registry, [cmd, arg = '']: strin
     }
     return { text: lines.join('\n'), ok: !v.length };
   }
+  if (cmd === 'roles') return { text: rolesText(spec), ok: true };
   if (cmd === 'table') {
     const values = enums()[arg];
     if (!values) return { text: `enum column이 아닙니다: ${arg || '(빈 값)'}. 있는 것: ${Object.keys(enums()).join(', ')}`, ok: false };
