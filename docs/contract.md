@@ -334,7 +334,7 @@ terminal 전체 화면(alternate screen)으로 보드를 본다. 읽기 전용�
 `koguma board --once [--cols N] [--rows N] [--theme 이름] [--no-color]`는 한 장을 그려 stdout에 내고 끝낸다. tty가 아니어도 같다. 기본 크기는 tty면 그 크기, 아니면 120×40. alternate screen과 입력 처리를 쓰지 않는다. 테스트와 문서의 그림이 이것으로 화면을 뜬다. `FORCE_COLOR=3`을 늘 정하므로 pipe로 보내도 색과 굵게가 나간다(색을 빼는 길은 `NO_COLOR`와 `--no-color`). `--once`의 `dark`와 `light`는 배경을 묻지 않아 띠가 기본 배경(`#0B0B0B`, `#FFFFFF`) 기준이다(`auto`는 tty면 물은 배경 기준).
 
 #### ink로 그릴 때 지킬 것
-- render option은 `alternateScreen: true`, `incrementalRendering: true`, `exitOnCtrlC: true`, `patchConsole: false`. alternate screen과 cursor의 진입과 복구는 ink에 맡기고 직접 쓰지 않는다.
+- render option은 `alternateScreen: true`, `incrementalRendering: false`(true면 폭을 줄이는 resize 뒤에 옛 폭으로 그린 줄이 화면에 남는다), `exitOnCtrlC: true`, `patchConsole: false`. alternate screen과 cursor의 진입과 복구는 ink에 맡기고 직접 쓰지 않는다.
 - 그리는 높이는 늘 rows 이하다. 넘치면 갱신마다 화면 전체를 지워 깜박인다. 화면 한 장은 `layout`(순수 함수)이 줄마다 고정 폭 칸의 나열로 만들고, 한 줄의 칸 폭을 더하면 cols다. 목록은 보이는 줄만 잘라 넣는다. 줄마다 고정 폭 Box, 고정 폭 Box에는 `flexShrink={0}`.
 - 바탕을 칠하는 칸은 칸 폭 전체를 글로 채운 Text 하나로 그리고, 그 안의 조각마다 바탕 style을 다시 준다. 바탕 없이 빈 Box를 두면 바탕이 끊기고, 바깥 Text에 준 dim은 terminal theme에서 줄 전체로 번진다.
 - `useInput`의 `input`은 여러 글자일 수 있으므로 글자마다 처리한다(위 "키"의 덩어리 규칙).

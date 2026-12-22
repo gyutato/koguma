@@ -84,7 +84,7 @@ export async function run(args: BoardArgs, io: BoardIO): Promise<number> {
     stdin: io.stdin ?? process.stdin,
     stderr,
     alternateScreen: true,
-    incrementalRendering: true,
+    incrementalRendering: false,
     exitOnCtrlC: true,
     patchConsole: false,
   });
