@@ -1,0 +1,17 @@
+title: 에픽 끝내기. 마지막 task가 끝나 끝의 조건을 물었더니 남은 일이 있다고 해서 그 에픽에 남기고, 그 일까지 끝나자 다시 물어 에픽을 끝낸다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 30, on: user_prompt, with: {S: A, 입력: 이 일은 끝났다}}
+  - {op: task done --session A, by: user_prompt}
+  - {after: 1, on: user_prompt, with: {S: A, 입력: 아니다. 구조 문서를 써야 한다}}
+  - {op: task add --epic e1 --title "구조 문서 쓰기", by: user_prompt}
+  - {after: 5, on: user_prompt, with: {S: A, 입력: 이제 구조 문서를 쓰자}}
+  - {op: session bind --session A --task t2, by: user_prompt}
+  - {after: 40, on: user_prompt, with: {S: A, 입력: 다 썼다}}
+  - {op: task done --session A, by: user_prompt}
+  - {after: 1, on: user_prompt, with: {S: A, 입력: 그렇다. 에픽도 끝났다}}
+  - {op: epic done e1 --session A, by: user_prompt}

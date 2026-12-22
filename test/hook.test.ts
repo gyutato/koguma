@@ -196,6 +196,28 @@ test('띄운 세션: 표지, headless, 조상 claude. 규칙도 문맥도 없고
   assert.equal(detectSpawn({ CLAUDE_PID: '300' }, bg).spawned, false);
 });
 
+test('무관으로 표시한 세션의 다음 입력에는 연결할 때를 알려 주는 한 줄만 싣고, 연결하면 평소처럼 이어진다', async () => {
+  const { db } = fresh();
+  await board();
+  await prompt('U', 'git 명령 하나만 알려 줘');
+  await call('session.bind', { session: 'U', unrelated: true });
+  for (let i = 0; i < 2; i++) {
+    later(3);
+    const line = await prompt('U', '이것도 하자');
+    assert.equal(line.split('\n').length, 1);
+    assert.match(line, /보드와 무관하다고 표시되어 있다.*koguma session bind --session U .*아무 말도 하지 않는다.*brief로 시작한 세션이면/);
+  }
+  assert.equal(db.prepare('SELECT * FROM focus').get(), undefined, '전환과 focus는 건드리지 않는다');
+  assert.equal(await prompt('U', '<task-notification>끝난 작업</task-notification>'), '');
+  await call('session.bind', { session: 'U', task: 't1' });
+  assert.deepEqual([sess(db, 'U')?.kind, sess(db, 'U')?.place], ['user', 'task']);
+  assert.match(await prompt('U', '계속하자'), /t1 "rest-api .*에 연결되어 있다/);
+  // 띄운 세션과 정리 대화에는 싣지 않는다
+  assert.equal(await prompt('W', '일하자', { env: { ...ENV, KOGUMA_PARENT_SESSION: 'U' } }), '');
+  await prompt('T', '/koguma:sort');
+  assert.equal(await prompt('T', '1번'), '');
+});
+
 test('정리 대화를 여는 명령은 그 세션을 tidy로 표시하고 문맥을 싣지 않는다', async () => {
   const { db } = fresh();
   await board();

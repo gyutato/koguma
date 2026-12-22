@@ -82,13 +82,29 @@ test('위반이 없고, 계기가 없는 명령과 닿는 writer가 없는 colum
   const items = (title: string) => gaps.find((g) => g.title.startsWith(title))?.items ?? [];
   assert.ok(items('계기가 직접 입력뿐인 op').includes('epic.edit'));
   assert.ok(!items('계기가 직접 입력뿐인 op').includes('task.done'));
-  assert.ok(items('닿는 writer가 없는 column').some((x) => x.startsWith('epic.split_done ')));
+  assert.ok(items('닿는 writer가 없는 column').some((x) => x.startsWith('settings.value ')));
+  assert.ok(!items('계기가 직접 입력뿐인 op').includes('propose'));
   assert.ok(items('닿지 않는 enum 값').some((x) => x.startsWith('proposal.source = dump ')));
-  // --unrelated로 표시한 세션에는 그 뒤로 문맥이 실리지 않는다
-  assert.ok(items('글을 내는 port가 침묵하는').some((x) => x.startsWith('session.kind = unrelated ')));
+  // 정리 대화에는 문맥이 실리지 않는다. --unrelated로 표시한 세션에는 다시 연결할 계기가 되는 한 줄이 실린다
+  assert.ok(items('글을 내는 port가 침묵하는').some((x) => x.startsWith('session.kind = tidy ')));
+  assert.ok(!items('글을 내는 port가 침묵하는').some((x) => x.startsWith('session.kind = unrelated ')));
   assert.deepEqual(items('표본이 한 번도 돌리지 못한 전이'), []);
   assert.ok(!items('어느 곳도 읽지 않는 column').includes('project.created_at'));   // project archive의 결과에 나온다
   assert.deepEqual(items('읽는 곳이 없는 설정'), ['debounce_min', 'lock_at', 'nudge_at', 'split_nudge_at']);
+  // 계기를 만들지도, 두는 이유를 적지도 않은 맹점은 없다
+  assert.deepEqual(gaps.flatMap((g) => g.items.filter((x) => !g.known[x])), []);
+});
+
+test('알고 둔 맹점: 적지 않은 것은 새 맹점으로 나뉘고, 더는 맹점이 아닌 것이나 없는 종류를 적으면 위반이다', async () => {
+  const reg = await ops(), known = (s: Spec, id: string, name: string) => { const k = s.known?.find((x) => x.gaps[id]?.includes(name)); assert.ok(k, name); return k; };
+  const less = await cli(edited((s) => drop(known(s, 'op', 'trail').gaps['op'], 'trail')), reg, ['check']);
+  assert.ok(less.ok);
+  assert.match(less.text, /== 새 맹점: 1\n[^=]*- trail\n[^=]*== 알고 둔 맹점: \d+\n {2}이유 1: /);
+  const more = await cli(edited((s) => { known(s, 'op', 'trail').gaps['op']?.push('task.done'); }), reg, ['check']);
+  assert.ok(!more.ok);
+  assert.match(more.text, /위반 1건\n.*더는 맹점이 아니다.*op의 task\.done/);
+  assert.match(await broken((s) => { s.known?.push({ why: '까닭', gaps: { 없는것: ['x'] } }); }), /없는 맹점의 종류가 있다: 없는것/);
+  assert.throws(() => validate({ known: [{ why: ' ', gaps: {} }] }), /why가 비었습니다/);
 });
 
 test('ops에서 op를 지우면 위반이고, 그 op는 부를 수 없다', async () => {
@@ -123,11 +139,11 @@ test('procedure 안의 :이름을 잘못 적으면 위반이다', async () => {
 
 test('글과 flow의 선택지가 어긋나면 어느 쪽이든 위반이다', async () => {
   const options = (s: Spec, flow: string, actor: string) => s.flows?.[flow]?.find((x) => x.choice === actor)?.options;
-  assert.match(await broken((s) => drop(options(s, 'user_prompt', 'agent'), 'epic done --session <S>')), /plugin\/rules\/session\.md의 명령이 flow의 선택지에 없다: epic done --session/);
+  assert.match(await broken((s) => drop(options(s, 'user_prompt', 'agent'), 'epic done <epic> --session <S>')), /plugin\/rules\/session\.md의 명령이 flow의 선택지에 없다: epic done <epic_id> --session/);
   assert.match(await broken((s) => drop(options(s, 'user_prompt', 'agent'), 'show')), /render_context의 명령이 flow의 선택지에 없다: show/);
   assert.match(await broken((s) => drop(options(s, 'sort_prompt', 'agent'), 'sort queue')), /plugin\/skills\/sort\/SKILL\.md의 명령이 flow의 선택지에 없다: sort queue/);
   assert.match(await broken((s) => drop(options(s, 'sort_prompt', 'user'), 'task set <task> --state drop')), /sort\.queue의 명령이 flow의 선택지에 없다: task set t\d+ --state drop/);
-  assert.match(await broken((s) => { options(s, 'user_prompt', 'agent')?.push('epic edit <epic> --split-done yes'); }), /선택지가 글\(.*\)에 없다: epic edit/);
+  assert.match(await broken((s) => { options(s, 'user_prompt', 'agent')?.push('epic edit <epic> --title <글>'); }), /선택지가 글\(.*\)에 없다: epic edit/);
 });
 
 test('INSERT가 정하는 enum 값은 전이 표에 나오고, init이 없거나 실제와 다르면 위반이다', async () => {
@@ -140,7 +156,7 @@ test('INSERT가 정하는 enum 값은 전이 표에 나오고, init이 없거나
 
 test('INSERT가 적지 않아 기본값이 들어가는 column은 그 INSERT가 쓴 것이 아니다', () => {
   const u = usage(loadSpec());
-  assert.deepEqual([...u['epic.split_done']?.writers ?? []], ['epic_edit']);
+  assert.deepEqual([...u['epic.split_done']?.writers ?? []], []);
   assert.ok(u['epic.title']?.writers.has('create_epic'));
 });
 
@@ -159,7 +175,7 @@ const flowOf = (s: Spec, t: string) => { const f = s.flows?.[t]; assert.ok(f, t)
 test('flow의 hook 줄은 실제 hook이 부른 op와 같아야 한다', async () => {
   // 거짓 줄을 넣으면 맹점 목록에서 그 op가 빠지기 전에 위반이 된다
   assert.match(await broken((s) => { flowOf(s, 'injected_prompt').push({ op: 'task next <글> --session <S>' }); }), /injected_prompt step 2: flow에 있지만 실제로는 한 번도 부르지 않았다: task next/);
-  assert.match(await broken((s) => { flowOf(s, 'session_end').push({ op: 'epic edit <epic> --split-done yes', if: '가끔' }); }), /session_end step \d+: flow에 있지만 실제로는 한 번도 부르지 않았다: epic edit/);
+  assert.match(await broken((s) => { flowOf(s, 'session_end').push({ op: 'epic edit <epic> --title <글>', if: '가끔' }); }), /session_end step \d+: flow에 있지만 실제로는 한 번도 부르지 않았다: epic edit/);
   assert.match(await broken((s) => { s.flows!['interrupt'] = flowOf(s, 'interrupt').filter((x) => !x.op?.startsWith('hook stop')); }), /interrupt: 실제로 부른 op가 flow에 없다: hook stop/);
   // 인자까지 본다
   assert.match(await broken((s) => { flowOf(s, 'session_compact').find((x) => x.op?.includes('--board-sent'))!.op = 'local hook --session-id <S> --pid <pid> --spawned <0이나 1> --parent-session-id <P>'; }), /session_compact: 실제로 부른 op가 flow에 없다: local hook/);
@@ -176,9 +192,9 @@ test('견줄 hook이 없는 출발점에는 쓰는 op를 적을 수 없다', asy
 test('scenario의 by는 그 출발점의 선택지에 있는 명령이어야 한다', async () => {
   const world = new World(loadSpec());
   await world.step({ after: 0, op: 'epic add --project p --title 에픽 --done-when 끝', by: 'sort_prompt' });
-  await assert.rejects(world.step({ after: 0, op: 'epic edit e1 --split-done yes', by: 'user_prompt' }), /user_prompt의 선택지에 없는 명령/);
+  await assert.rejects(world.step({ after: 0, op: 'epic edit e1 --title 제목', by: 'user_prompt' }), /user_prompt의 선택지에 없는 명령/);
   await assert.rejects(world.step({ after: 0, op: 'count', by: '없는것' }), /by가 trigger가 아닙니다/);
-  await world.step({ after: 0, op: 'epic edit e1 --split-done yes', by: 'manual' });
+  await world.step({ after: 0, op: 'epic edit e1 --title 제목', by: 'manual' });
   world.close();
 });
 

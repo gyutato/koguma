@@ -148,10 +148,9 @@ test('task set park: 연결을 풀고 FOCUS를 지운다. 오래 내려놓은 ta
   assert.equal(db.prepare('SELECT COUNT(*) c FROM task_session WHERE task_id = ?').get(id)?.c, 1);   // 세션 목록은 남는다
 });
 
-test('task set done: 연결을 풀고, 다 쪼갠 에픽의 마지막 task면 epic_last', async () => {
+test('task set done: 연결을 풀고, 에픽의 마지막 task면 epic_last', async () => {
   const { db } = fresh();
   const e = await epic();
-  await call('epic.edit', { _: [e.epic_id], split_done: 'yes' });
   const a = await task(e.epic_id, 'a');
   const b = await task(e.epic_id, 'b');
   put(db, a.task_id, 'now');
@@ -160,7 +159,6 @@ test('task set done: 연결을 풀고, 다 쪼갠 에픽의 마지막 task면 ep
   assert.equal(r.epic?.epic_id, e.epic_id);
   assert.equal(B.getSession(db, `S${B.parseId('task', a.task_id)}`).place, 'unbound');   // 다음 입력이 끝난 task를 다시 열지 않게
   assert.equal((await call('task.set', { _: [b.task_id], state: 'drop' })).epic_last, true);
-  await rejects(call('epic.edit', { _: [e.epic_id], split_done: 'maybe' }), 'invalid');
 });
 
 test('에픽 닫기: 남은 task를 함께 버리고 돌려준다. 닫힌 에픽은 다시 닫지 않고, 그 task는 되살리지 않는다', async () => {

@@ -1,4 +1,4 @@
-title: --unrelated 뒤의 침묵. 짧은 일로 표시한 세션에는 그 뒤로 문맥이 실리지 않아, 일이 커져도 다시 연결할 계기가 없다
+title: 무관으로 표시한 뒤 커진 일. 다음 입력마다 한 줄이 실려, 보드의 일이 되면 다시 연결한다
 steps:
   - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
   - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
@@ -7,3 +7,5 @@ steps:
   - {op: session bind --session A --unrelated, by: user_prompt}
   - {after: 2, on: response_end, with: {S: A, 마지막 응답: 알려 드렸습니다.}}
   - {after: 3, on: user_prompt, with: {S: A, 입력: 이제 trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 5, on: user_prompt, with: {S: A, 입력: 계속하자}}

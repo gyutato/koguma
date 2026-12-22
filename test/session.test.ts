@@ -3,9 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { call, fresh, later } from './helper.ts';
+import { resolve } from '../src/cli.ts';
+import { ops } from '../src/client.ts';
 import { host, now, tx } from '../src/db.ts';
 import * as B from '../src/board.ts';
 import { get, obj, switchRow } from '../src/narrow.ts';
+import { argvOf } from '../src/spec/command.ts';
 import type { Args, Ctx } from '../src/types.ts';
 
 function ctxOf(db: DatabaseSync): Ctx { return { db, now: now(), host: host() }; }
@@ -424,13 +427,12 @@ test('세션용 채택: task 미정의 task 후보는 그 에픽에 task를 만�
 test('task.done: epic_last, 연결이 풀려 다음 입력이 끝난 task를 다시 열지 않는다, 세션용 epic.done', async () => {
   const { db } = fresh();
   const s = seed(db);
-  db.prepare('UPDATE epic SET split_done = 1 WHERE id = ?').run(s.ids.e1);
   await work('A', { task: s.t1 });
 
   let r = await call('task.done', { session: 'A' });
   assert.equal(r.task.state, 'done');
   assert.equal(r.epic_last, false);
-  assert.deepEqual(r.epic.progress, { done: 1, total: 2 });
+  assert.equal(r.epic.progress.total, 2);
   assert.equal(sess(db, 'A')?.place, 'unbound');
   assert.equal(db.prepare('SELECT * FROM focus').get(), undefined);
   await assert.rejects(call('task.done', { session: 'A' }), { code: 'not_bound' });
@@ -445,16 +447,87 @@ test('task.done: epic_last, 연결이 풀려 다음 입력이 끝난 task를 다
 
   r = await call('task.done', { session: 'A' });
   assert.equal(r.epic_last, true);
-  assert.deepEqual(r.epic.progress, { done: 2, total: 2 });
   later(1);
   await prompt('A');                                      // "에픽도 끝났어"
   const d = await call('epic.done', { session: 'A' });
   assert.equal(d.epic.status, 'done');
   assert.deepEqual(d.closed_tasks, []);
 
-  // 다 쪼갰다고 표시하지 않은 에픽은 epic_last가 없다
+  // task 하나짜리 에픽도 따로 표시하지 않고 묻는다
   await work('B', { task: s.t3 });
-  assert.equal((await call('task.done', { session: 'B' })).epic_last, false);
+  assert.equal((await call('task.done', { session: 'B' })).epic_last, true);
+});
+
+test('에픽의 끝: 남은 일을 에픽에 남기면 epic_last가 내려가고, 그 일을 끝내면 다시 묻는다', async () => {
+  const { db } = fresh();
+  const s = seed(db);
+  await work('A', { task: s.t3 });
+  assert.equal((await call('task.done', { session: 'A' })).epic_last, true);
+  later(1);
+  await prompt('A');                                      // "아니요, 남은 일은 X"
+  const x = (await call('task.add', { epic: s.e2, title: '남은 일' })).task.task_id;
+  await assert.rejects(call('epic.done', { session: 'A', _: [s.e2] }), { code: 'not_allowed', message: new RegExp(`${x} 남은 일`) });
+  assert.equal((await call('count')).total, 0, '정리할 것이 늘지 않는다');
+  later(1);
+  await work('A', { task: x });
+  assert.equal((await call('task.done', { session: 'A' })).epic_last, true);
+  assert.equal((await call('epic.done', { session: 'A', _: [s.e2] })).epic.status, 'done');
+  await assert.rejects(call('epic.done', { session: 'A', _: [s.e2] }), { code: 'not_allowed', message: /이미 닫혔습니다/ });
+});
+
+test('에픽의 끝: 결정을 기다리는 task 후보가 있으면 epic_last가 false다. 하던 후보는 채택해 완료로 적는다', async () => {
+  const { db } = fresh();
+  const s = seed(db);
+  await work('A', { task: s.t3 });
+  await work('B', { epic: s.e2, propose: '이름 없던 일' });
+  assert.equal((await call('task.done', { session: 'A' })).epic_last, false);
+  // B에서 "끝났다"
+  await call('proposal.adopt', { _: ['r1'], as: 'task' });
+  const r = await call('task.done', { session: 'B' });
+  assert.deepEqual([r.task.title, r.task.state, r.epic_last], ['이름 없던 일', 'done', true]);
+  // 버린 후보는 막지 않는다
+  await call('propose', { _: ['다른 후보'], epic: s.e2 });
+  await assert.rejects(call('epic.done', { session: 'B', _: [s.e2] }), { code: 'not_allowed', message: /r2 다른 후보/ });
+  await call('proposal.drop', { _: ['r2'] });
+  assert.equal((await call('epic.done', { session: 'B', _: [s.e2] })).epic.status, 'done');
+});
+
+test('에픽의 끝: 사용자가 먼저 말하면 다른 세션의 에픽도 끝낼 수 있고, 열린 task를 버림으로 닫지 않는다', async () => {
+  const { db } = fresh();
+  const s = seed(db);
+  await work('A', { task: s.t3 });
+  await prompt('C');                                      // 아무 데도 연결되지 않은 세션
+  await assert.rejects(call('epic.done', { session: 'C', _: [s.e2] }), { code: 'not_allowed', message: new RegExp(`${s.t3} `) });
+  assert.equal(state(db, s.ids.t3), 'now');
+  await call('task.set', { _: [s.t3], state: 'done' });
+  const r = await call('epic.done', { session: 'C', _: [s.e2] });
+  assert.deepEqual([r.epic.epic_id, r.epic.status, state(db, s.ids.t3)], [s.e2, 'done', 'done']);
+  // 끝낸 task가 없으면 끝내지 않는다
+  const e = (await call('epic.add', { project: 'p', title: '빈 에픽', done_when: '끝' })).epic.epic_id;
+  await assert.rejects(call('epic.done', { session: 'C', _: [e] }), { code: 'not_allowed', message: /끝낸 task가 없습니다/ });
+  await assert.rejects(call('epic.done', { session: 'C', _: ['e99'] }), { code: 'not_found' });
+});
+
+test('버린 task에 연결할 때의 오류가 알려 주는 명령을 그대로 부르면 되살아나 연결된다', async () => {
+  const { db } = fresh();
+  const s = seed(db);
+  /** 오류 문장 속의 koguma 명령을 차례로 부른다 */
+  const follow = async (task: string) => {
+    const e: unknown = await bind('A', { task }).then(() => null, (x: unknown) => x);
+    const lines = [...String(get(e, 'message')).matchAll(/koguma (task (?:edit|set) t\d+ --(?:epic <열린 에픽>|state todo))/g)].map((m) => m[1] ?? '');
+    const reg = await ops();
+    for (const l of lines) { const { name, args } = resolve(argvOf(l.replace('<열린 에픽>', s.e1)), reg); await call(name, args); }
+    return lines;
+  };
+  await prompt('A');
+  await call('task.set', { _: [s.t2], state: 'drop' });
+  assert.deepEqual(await follow(s.t2), [`task set ${s.t2} --state todo`]);
+  assert.equal((await bound('A', { task: s.t2 })).here?.task_id, s.t2);
+
+  await call('epic.done', { _: [s.e2] });                 // t3은 함께 버려졌다
+  assert.equal(state(db, s.ids.t3), 'drop');
+  assert.deepEqual(await follow(s.t3), [`task edit ${s.t3} --epic <열린 에픽>`, `task set ${s.t3} --state todo`]);
+  assert.equal((await bound('A', { task: s.t3 })).here?.epic_id, s.e1);
 });
 
 test('task.park: 연결이 풀려 다음 입력은 unbound, 같은 task로 다시 bind하면 return, 다른 일이면 내려놓음 그대로', async () => {

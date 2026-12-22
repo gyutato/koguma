@@ -1,0 +1,20 @@
+title: 사용자가 에픽이 끝났다고 먼저 말함. 다른 세션이 연 task와 task 후보가 남아 있으면 끝내지 않고 알려 주고, 끝난 것을 완료로 적은 뒤 에픽을 끝낸다
+steps:
+  - {op: epic add --project rest-api --title "코드베이스 개선" --done-when "구조 문서가 있다", by: sort_prompt}
+  - {op: task add --epic e1 --title "trace 추적", by: sort_prompt}
+  - {op: task add --epic e1 --title "그림 그리기", by: sort_prompt}
+  - {on: session_start, with: {S: A, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: A, 입력: trace 추적을 하자}}
+  - {op: session bind --session A --task t1, by: user_prompt}
+  - {after: 5, on: response_end, with: {S: A, 마지막 응답: 끝까지 따라갔습니다.}}
+  - {on: session_start, with: {S: B, 시작한 방식: startup}}
+  - {after: 30, on: user_prompt, with: {S: B, 입력: 구조 문서를 쓰자}}
+  - {op: session bind --session B --epic e1 --propose "구조 문서 쓰기", by: user_prompt}
+  - {after: 60, on: session_start, with: {S: C, 시작한 방식: startup}}
+  - {on: user_prompt, with: {S: C, 입력: 코드베이스 개선은 끝났다. 그림은 그리지 않기로 했다}}
+  - {op: epic done e1 --session C, by: user_prompt}
+  - {op: task set t1 --state done, by: user_prompt}
+  - {op: task set t2 --state drop, by: user_prompt}
+  - {op: proposal adopt r1 --as task, by: user_prompt}
+  - {op: task set t3 --state done, by: user_prompt}
+  - {op: epic done e1 --session C, by: user_prompt}

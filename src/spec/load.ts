@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { entries, ERROR_CODES, getOpt, isArray, isIn } from '../narrow.ts';
-import type { FlowStep, Move, OpDecl, PortDecl, Procedure, Sample, Scenario, SimDecl, Spec, Step, TriggerDecl } from './engine.ts';
+import type { FlowStep, Known, Move, OpDecl, PortDecl, Procedure, Sample, Scenario, SimDecl, Spec, Step, TriggerDecl } from './engine.ts';
 
 /** repo에서는 spec/, build한 것에서는 출력 폴더의 spec/ (scripts/build.sh가 복사한다) */
 export const SPEC_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'spec', 'koguma.yaml');
@@ -132,6 +132,14 @@ function simDecl(v: unknown): SimDecl {
   return { session: str('sim', 'session', f('session')), fresh: str('sim', 'fresh', f('fresh')), tables: list('sim', 'tables', f('tables')), values: dict('sim', 'values', f('values')), result: list('sim', 'result', f('result')) };
 }
 
+function knownDecl(v: unknown): Known[] {
+  if (!isArray(v)) return bad('known', '목록이어야 합니다');
+  return v.map((x, i) => {
+    const at = `known ${i + 1}`, f = fields(at, x, ['why', 'gaps']), why = str(at, 'why', f('why')).trim();
+    return { why: why || bad(at, 'why가 비었습니다'), gaps: each(`${at}.gaps`, f('gaps'), (where, items) => list(where, '이름', items)) };
+  });
+}
+
 /** scenario 파일의 글. 걸음의 모양은 명세의 sample과 같다. */
 export function parseScenario(source: string): Scenario {
   const f = fields('scenario', parse(source), ['title', 'steps']);
@@ -166,7 +174,7 @@ export function validate(raw: unknown): Spec {
     };
   }
   noCycle(procedures);
-  fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'flows', 'config', 'sample', 'sim']);
+  fields('명세', raw, ['views', 'procedures', 'ops', 'ports', 'triggers', 'flows', 'config', 'sample', 'sim', 'known']);
   const out: Spec = {
     views: dict('views', 'views', getOpt(raw, 'views') ?? {}), procedures,
     ops: each('ops', getOpt(raw, 'ops'), opDecl), ports: each('ports', getOpt(raw, 'ports'), portDecl),
@@ -180,6 +188,7 @@ export function validate(raw: unknown): Spec {
   }
   if (sample !== undefined) out.sample = sampleDecl(sample);
   if (getOpt(raw, 'sim') !== undefined) out.sim = simDecl(getOpt(raw, 'sim'));
+  if (getOpt(raw, 'known') !== undefined) out.known = knownDecl(getOpt(raw, 'known'));
   return out;
 }
 

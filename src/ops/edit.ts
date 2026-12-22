@@ -36,7 +36,7 @@ function setTaskState(ctx: Ctx, args: Args) {
   });
   const out: { task: ReturnType<typeof taskOut>; changed: boolean; epic_last?: boolean; epic?: EpicInfo } =
     { task: taskOut(db, B.getTask(db, num(r, 'task_id'))), changed: !!num(r, 'changed') };
-  // 다 쪼갠 에픽의 마지막 task가 닫혔으면 정리 대화가 에픽도 끝났는지 묻는다(FR-17)
+  // 에픽의 마지막 task가 닫혔으면 정리 대화가 에픽도 끝났는지 묻는다(FR-17)
   if (args.state === 'done' || args.state === 'drop') Object.assign(out, { epic_last: !!num(r, 'epic_last'), epic: epicInfo(db, num(r, 'epic_id')) });
   return out;
 }
@@ -105,7 +105,7 @@ export const ops = {
     run(ctx: Ctx, args: Args) {
       const r = spec(ctx, 'epic_edit', {
         epic: idText(args._?.[0]), title: given(args.title), done_when: given(args.done_when), purpose: given(args.purpose),
-        project: given(args.project), split_done: args.split_done,
+        project: given(args.project),
       });
       return { epic: epicOut(ctx.db, B.getEpic(ctx.db, num(r, 'epic_id'))) };
     },

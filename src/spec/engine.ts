@@ -35,10 +35,12 @@ export interface Sample { bindings: Record<string, string[]>; steps: Move[] }
 export interface Scenario { title: string; steps: Move[] }
 /** simulator의 화면 설정 */
 export interface SimDecl { session: string; fresh: string; tables: string[]; values: Record<string, string>; result: string[] }
+/** 알고 둔 맹점. gaps는 맹점의 종류(check.ts의 Gap.id)마다 그 줄에 나오는 이름들이다 */
+export interface Known { why: string; gaps: Record<string, string[]> }
 export interface Spec {
   views?: Record<string, string>; procedures?: Record<string, Procedure>;
   ops?: Record<string, OpDecl>; ports?: Record<string, PortDecl>; triggers?: Record<string, TriggerDecl>; flows?: Record<string, FlowStep[]>;
-  config?: { table: string; key: string; value: string }; sample?: Sample; sim?: SimDecl;
+  config?: { table: string; key: string; value: string }; sample?: Sample; sim?: SimDecl; known?: Known[];
 }
 
 /** 이름에 묶인 값과 돌려주는 값. */

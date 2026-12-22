@@ -134,17 +134,17 @@ test('first-bind를 key만으로 끝까지 따라가고 저장하면, 파일의 
   app.unmount(); want.close(); again.close();
 });
 
-test('unrelated로 표시한 뒤의 입력에는 문맥이 없고, 선택지는 고를 수 없으며 직접 입력에만 있다', async () => {
+test('정리 대화가 된 세션의 입력에는 문맥이 없고, 선택지는 고를 수 없으며 직접 입력에만 있다', async () => {
   const world = new World(spec);
-  await world.play(scenario('unrelated-silence').slice(0, 3));
+  await world.play(scenario('unrelated-grows').slice(0, 3));
   const app = mount(world, 120, 50);
   await app.pick('user_prompt'); await app.press(ENTER, ENTER);
   assert.match(app.frame(), /hook prompt이\(가\) agent에게 넘긴 글/);
-  await app.pick('session bind --session <S> --unrelated'); await app.press(ENTER, ENTER);
+  await app.pick('sort_prompt'); await app.press(ENTER, ENTER);
   await app.pick('user_prompt'); await app.press(ENTER, ENTER);
   assert.match(app.frame(), /hook이 agent에게 넘긴 글: 없음/);
   assert.match(app.frame(), /고를 수 없다/);
-  assert.match(app.frame(), /session\.kind = unrelated/);
+  assert.match(app.frame(), /session\.kind = tidy/);
   const n = world.moves.length;
   await app.pick('session bind --session <S> --task'); await app.press(ENTER);
   assert.match(app.frame(), /고를 수 없다: 이번에/);
@@ -155,11 +155,11 @@ test('unrelated로 표시한 뒤의 입력에는 문맥이 없고, 선택지는 
   app.unmount();
 });
 
-test('다 쪼갠 에픽을 끝내지 못하는 까닭으로 epic.split_done이 보인다', async () => {
+test('오류를 낸 자리가 읽는 column의 맹점이 까닭으로 보인다', async () => {
   const world = new World(spec);
-  await world.play(scenario('split-done'));
+  await world.step({ after: 0, op: 'settings set 없는것 1', by: 'manual' });
   const out = strip(renderSim(world, 'A', gaps, dark, 80, 24, 'report'));
-  assert.match(out, /not_allowed[\s\S]*epic\.split_done/);
+  assert.match(out, /invalid[\s\S]*settings\.key/);
   assert.doesNotMatch(out, /epic\.drop/, 'op는 column의 맹점이 아니다');
   world.close();
 });

@@ -122,6 +122,10 @@ export function renderPrompt(v: VerdictObject, { cmd = 'koguma', boardSent = fal
         '답변을 이 다음 행동에서 시작한다. 작업 내용으로 다루고 보드나 전환은 말하지 않는다. 묻지 않는다. 입력이 구체적인 요청이면 그 요청이 먼저다.',
       ].join('\n');
     }
+    case 'skip':
+      // 띄운 세션과 정리 대화에는 싣지 않는다. 무관하다고 표시한 세션은 일이 커졌을 때 다시 연결할 계기가 이 줄뿐이다
+      if (v.session.kind !== 'unrelated') return '';
+      return `[koguma] 이 세션(${S})은 보드와 무관하다고 표시되어 있다. 사용자와 하는 일이 보드에 둘 만큼 커졌으면 규칙의 "연결"대로 ${bind} ...로 연결하고(보드 목록: ${cmd} show), 아니면 아무 말도 하지 않는다. 다른 agent가 맡긴 brief로 시작한 세션이면 사용자가 직접 올리라고 하지 않는 한 연결하지 않는다.`;
     default:
       return '';
   }

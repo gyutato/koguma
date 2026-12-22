@@ -118,7 +118,7 @@ function adoptOwn(ctx: Ctx, args: Args) {
 
 // ---- 세션용 epic.done (FR-17) ----
 function closeEpicBySession(ctx: Ctx, args: Args): { epic: EpicInfo; closed_tasks: ClosedTask[] } {
-  const r = spec(ctx, 'epic_done_session', { sid: sessionId(args.session) });
+  const r = spec(ctx, 'epic_done_session', { sid: sessionId(args.session), epic: idText(args._?.[0]) });
   // task가 모두 닫혀 있을 때만 되므로 함께 닫히는 task는 없다
   return { epic: epicInfo(ctx.db, num(r, 'epic_id')), closed_tasks: [] };
 }

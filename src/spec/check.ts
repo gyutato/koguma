@@ -200,7 +200,8 @@ export function usage(spec: Spec, steps: StepAccess[] = analyze(spec)): Record<s
 }
 
 // ---- 맹점: 모양은 맞는데 닿지 않는 것 ----
-export interface Gap { title: string; note?: string; items: string[] }
+/** items는 찾은 것 전부이고, known은 그 가운데 알고 둔 것과 그 이유다 */
+export interface Gap { id: string; title: string; note?: string; items: string[]; known: Record<string, string> }
 export interface Report { violations: string[]; gaps: Gap[]; actual: Conformity | null }
 
 /** 명세 전체를 한 번 살핀 것. */
@@ -272,11 +273,27 @@ export async function inspect(spec: Spec, registry: Registry): Promise<Report> {
     // 모양이 틀렸으면 거기서 계산한 도달은 믿을 수 없다
     if (s.violations.length) return { violations: s.violations, gaps: [], actual: null };
     const actual = await conformed(spec, registry);
-    return actual.violations.length ? { violations: actual.violations, gaps: [], actual } : { violations: [], gaps: gapsOf(s, registry, await silenced(spec, s.lab, s.en)), actual };
+    if (actual.violations.length) return { violations: actual.violations, gaps: [], actual };
+    return { ...accepted(spec, gapsOf(s, registry, await silenced(spec, s.lab, s.en))), actual };
   } finally { s.lab.close(); }
 }
 
-function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
+/** 찾은 맹점에 명세의 known을 맞춘다. 더는 맹점이 아닌데 적혀 있는 것은 위반이다. 이름은 그 줄에 빈칸으로 나뉘어 그대로 나와야 한다. */
+function accepted(spec: Spec, found: Omit<Gap, 'known'>[]): { violations: string[]; gaps: Gap[] } {
+  const gaps = found.map((g): Gap => ({ ...g, known: {} })), out: string[] = [];
+  for (const { why, gaps: names } of spec.known ?? []) for (const [id, list] of Object.entries(names)) {
+    const gap = gaps.find((g) => g.id === id);
+    if (!gap) { out.push(`known에 없는 맹점의 종류가 있다: ${id}. 있는 것: ${gaps.map((g) => g.id).join(', ')}`); continue; }
+    for (const name of list) {
+      const hit = gap.items.filter((i) => ` ${i.replace(/\s+/g, ' ')} `.includes(` ${name} `));
+      if (!hit.length) out.push(`알고 둔 것이 더는 맹점이 아니다. known에서 뺀다: ${id}의 ${name}`);
+      for (const i of hit) gap.known[i] = why;
+    }
+  }
+  return { violations: out, gaps };
+}
+
+function gapsOf(s: Survey, registry: Registry, silent: string[]): Omit<Gap, 'known'>[] {
   const { spec, steps, en, paths } = s, live = indirect(spec, paths);
   const reached = closure(spec, live.flatMap((p) => [...p.roots])), known = closure(spec, paths.flatMap((p) => [...p.roots]));
   const ops = new Set(live.flatMap((p) => p.op ?? [])), use = usage(spec, steps);
@@ -305,26 +322,26 @@ function gapsOf(s: Survey, registry: Registry, silent: string[]): Gap[] {
   }));
 
   return [
-    { title: '계기가 직접 입력뿐인 op', note: '사용자가 terminal에서 직접 쳐야만 불린다. hook도 agent도 정리 대화도 부르지 않는다', items: Object.keys(spec.ops ?? {}).filter((o) => !ops.has(o)) },
-    { title: '닿는 op의 옵션 가운데 계기가 직접 입력뿐인 것', note: '명령은 불리지만 이 옵션을 붙여 부르는 곳이 없다', items: idleOptions(spec, paths) },
-    { title: '닿는 writer가 없는 column (쓰는 procedure가 모두 계기가 직접 입력뿐인 op 아래에 있다)', note: '평소의 사용으로는 채워지거나 바뀌지 않는다',
+    { id: 'op', title: '계기가 직접 입력뿐인 op', note: '사용자가 terminal에서 직접 쳐야만 불린다. hook도 agent도 정리 대화도 부르지 않는다', items: Object.keys(spec.ops ?? {}).filter((o) => !ops.has(o)) },
+    { id: 'option', title: '닿는 op의 옵션 가운데 계기가 직접 입력뿐인 것', note: '명령은 불리지만 이 옵션을 붙여 부르는 곳이 없다', items: idleOptions(spec, paths) },
+    { id: 'unwritten', title: '닿는 writer가 없는 column (쓰는 procedure가 모두 계기가 직접 입력뿐인 op 아래에 있다)', note: '평소의 사용으로는 채워지거나 바뀌지 않는다',
       items: columns.filter((c) => writers(c).length && !writers(c).some((p) => reached.has(p))).map((c) => `${name(c)}  (쓰는 곳: ${writers(c).join(', ')})`) },
-    { title: '닿는 writer가 있지만 직접 입력 없이는 NULL만 들어가는 column', note: '어림: 직접 친 명령을 뺀 표본에서 NULL이 아닌 값이 들어간 적이 없다',
+    { id: 'null_only', title: '닿는 writer가 있지만 직접 입력 없이는 NULL만 들어가는 column', note: '어림: 직접 친 명령을 뺀 표본에서 NULL이 아닌 값이 들어간 적이 없다',
       items: columns.filter((c) => !c.notnull && !c.pk && writers(c).some((p) => reached.has(p)) && !landed.has(name(c))).map((c) => `${name(c)}  (쓰는 곳: ${writers(c).join(', ')})`) },
-    { title: '어느 procedure도 쓰지 않는 column', note: 'SQLite가 채우는 id는 뺐다. 기본값이나 schema의 첫 행으로만 정해지는 것이 여기 나온다',
+    { id: 'never_written', title: '어느 procedure도 쓰지 않는 column', note: 'SQLite가 채우는 id는 뺐다. 기본값이나 schema의 첫 행으로만 정해지는 것이 여기 나온다',
       items: columns.filter((c) => !c.auto && !writers(c).length).map(name) },
-    { title: '어느 곳도 읽지 않는 column', note: '명세 밖은 어림: 표본에서 값을 바꿔도 결과가 달라지는 op가 없었다. 파일로 옮기는 op(outside)와, op의 결과를 받은 화면이 그 값을 쓰는지는 보지 않는다',
+    { id: 'unread', title: '어느 곳도 읽지 않는 column', note: '명세 밖은 어림: 표본에서 값을 바꿔도 결과가 달라지는 op가 없었다. 파일로 옮기는 op(outside)와, op의 결과를 받은 화면이 그 값을 쓰는지는 보지 않는다',
       items: [...unread.filter((c) => !felt.get(name(c))?.size).map(name),
         ...selfish.filter((c) => !kept.get(name(c))?.size).map((c) => `${name(c)}  (자기를 다시 쓸 때만 읽는다: ${[...new Set(steps.filter((st) => st.reads.has(name(c))).map((st) => st.proc))].join(', ')})`)] },
-    { title: '닿지 않는 enum 값', note: '직접 입력 없이는 이 상태가 되지 않는다', items: values },
-    { title: '닿지 않는 전이 (그 procedure에 닿는 계기가 없다)', items: table.filter((x) => !reached.has(x.t.by)).map(line) },
-    { title: '닿는 procedure 안에 있지만 직접 입력 없이는 일어나지 않은 전이', note: '어림: 직접 친 명령을 뺀 표본에서는 돌지 않고, 넣은 표본에서는 돌았다',
+    { id: 'value', title: '닿지 않는 enum 값', note: '직접 입력 없이는 이 상태가 되지 않는다', items: values },
+    { id: 'transition', title: '닿지 않는 전이 (그 procedure에 닿는 계기가 없다)', items: table.filter((x) => !reached.has(x.t.by)).map(line) },
+    { id: 'unfired', title: '닿는 procedure 안에 있지만 직접 입력 없이는 일어나지 않은 전이', note: '어림: 직접 친 명령을 뺀 표본에서는 돌지 않고, 넣은 표본에서는 돌았다',
       items: table.filter((x) => reached.has(x.t.by) && firedAtAll.has(`${x.t.by}#${x.t.step}`) && !fired.has(`${x.t.by}#${x.t.step}`)).map(line) },
-    { title: '표본이 한 번도 돌리지 못한 전이', note: '맹점이 아니라 이 검사가 보지 못한 곳이다',
+    { id: 'unsampled', title: '표본이 한 번도 돌리지 못한 전이', note: '맹점이 아니라 이 검사가 보지 못한 곳이다',
       items: table.filter((x) => !firedAtAll.has(`${x.t.by}#${x.t.step}`)).map(line) },
-    { title: '글을 내는 port가 침묵하는 enum 값', note: '어림: 표본의 행을 모두 이 값으로 바꾸고 견주었다. 이 값에 들어간 뒤에는 그 글이 알려 주던 선택지를 꺼내게 할 계기가 없다', items: silent },
-    { title: '읽는 곳이 없는 설정', note: '어림: 표본에서 이 key의 값을 읽은 문이 없었다. 모든 key를 한꺼번에 읽는 op에서 골라 쓰는 코드는 보지 못한다', items: idleSettings(s, registry) },
-    { title: '어느 op도 부르지 않는 procedure', items: Object.keys(spec.procedures ?? {}).filter((p) => !known.has(p)) },
+    { id: 'silent', title: '글을 내는 port가 침묵하는 enum 값', note: '어림: 표본의 행을 모두 이 값으로 바꾸고 견주었다. 이 값에 들어간 뒤에는 그 글이 알려 주던 선택지를 꺼내게 할 계기가 없다', items: silent },
+    { id: 'setting', title: '읽는 곳이 없는 설정', note: '어림: 표본에서 이 key의 값을 읽은 문이 없었다. 모든 key를 한꺼번에 읽는 op에서 골라 쓰는 코드는 보지 못한다', items: idleSettings(s, registry) },
+    { id: 'procedure', title: '어느 op도 부르지 않는 procedure', items: Object.keys(spec.procedures ?? {}).filter((p) => !known.has(p)) },
   ];
 }
 
@@ -361,10 +378,19 @@ export async function cli(spec: Spec, registry: Registry, [cmd, arg = '']: strin
       ...Object.keys(en).map((c) => { const t = transitions(spec, c, steps); return `${c}: 전이 ${t.length}개 (새 행 ${t.filter((x) => x.from?.length === 0).length}개)`; }),
       '', v.length ? `위반 ${v.length}건` : '위반 없음', ...v.map((x) => `  ${x}`),
     ];
-    if (v.length) lines.push('', '위반이 있어 맹점은 계산하지 않았습니다.');
+    if (!gaps.length) lines.push('', '위반이 있어 맹점은 계산하지 않았습니다.');
     else {
+      const whys = [...new Set(gaps.flatMap((g) => Object.values(g.known)))];
+      const isNew = (g: Gap, x: string) => g.known[x] === undefined, isKnown = (g: Gap, x: string) => !isNew(g, x);
+      const total = (pick: typeof isNew) => gaps.reduce((n, g) => n + g.items.filter((x) => pick(g, x)).length, 0);
+      const sections = (pick: typeof isNew) => gaps.flatMap((g) => {
+        const items = g.items.filter((x) => pick(g, x));
+        return items.length ? ['', `${g.title}: ${items.length}  (${g.id})`, ...(g.note === undefined ? [] : [`  [${g.note}]`]),
+          ...items.map((x) => `  - ${x}${isNew(g, x) ? '' : `  [이유 ${whys.indexOf(g.known[x] ?? '') + 1}]`}`)] : [];
+      });
       lines.push('', '맹점 (모양은 맞는데 닿지 않는 것. 직접 입력을 뺀 출발점에서 계산한다)');
-      for (const g of gaps) lines.push('', `${g.title}: ${g.items.length}`, ...(g.note === undefined ? [] : [`  [${g.note}]`]), ...g.items.map((x) => `  - ${x}`));
+      lines.push('', `== 새 맹점: ${total(isNew)}`, '  [계기를 만들거나, 두기로 했으면 이유와 함께 명세의 known에 적는다]', ...sections(isNew));
+      lines.push('', `== 알고 둔 맹점: ${total(isKnown)}`, ...whys.map((w, i) => `  이유 ${i + 1}: ${w}`), ...sections(isKnown));
       if (actual) lines.push('', ...unenforced(spec, actual));
     }
     return { text: lines.join('\n'), ok: !v.length };

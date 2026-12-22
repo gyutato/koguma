@@ -51,6 +51,9 @@
 #                         holds는 지금 그 조건이 참인 것들의 목록(SQL)이다. store: local이면 이 머신의 local.db에서 읽고, given은 먼저 board.db에서 읽어 이름에 묶는 값이다.
 #                         보여 주기 위한 것이고 판정에는 쓰이지 않는다
 #   config: 설정 table과 그 key, value column
+#   known: 알고 둔 맹점. [{why: 두는 이유, gaps: {맹점의 종류: [이름]}}]. 종류는 spec check가 맹점의 제목 뒤 괄호에 적는 것이다.
+#     이름은 spec check가 내는 줄에 빈칸으로 나뉘어 그대로 나오는 글이고, 그것이 나오는 줄을 모두 덮는다(전이는 procedure의 이름만 적어 묶을 수 있다).
+#     덮는 줄이 하나도 없으면 더는 맹점이 아닌 것이므로 위반이다. 여기 없는 맹점은 새 맹점으로 나온다
 #   sim: simulator의 화면. session과 fresh는 지금 세션과 새 세션이 들어가는 칸의 이름, result는 hook이 부른 op의 결과에서 보일 것, tables는 보여 줄 순서, values는 칸에 넣을 수 있는 값(SQL)
 #   걸음(sample의 steps와 scenario 파일의 steps가 같은 모양이다): {after: 지난 분, op: 명령 줄, by: 그 명령을 선택지로 가진 출발점} 또는 {after, on: 출발점, with: {칸: 값}}. after만 있으면 시계만 민다
 #   sample: 검사가 메모리 DB에서 돌려 보는 표본. bindings는 <..>에 넣을 값(목록이면 하나씩 다 넣어 본다), steps는 op만 쓴다.
@@ -78,11 +81,12 @@ views:
       AND NOT EXISTS (SELECT 1 FROM focus f WHERE f.id = 1 AND f.kind = 'task' AND f.task_id = t.id)
       AND NOT EXISTS (SELECT 1 FROM session o WHERE o.task_id = t.id AND o.place = 'task' AND o.id IN (SELECT id FROM session_working))
 
-  # 다 쪼갠 에픽 가운데 task가 전부 닫힌 것 (끝낸 task가 하나는 있어야 한다)
+  # 끝의 조건이 성립했는지 물을 에픽: task가 전부 닫혔고(끝낸 것이 하나는 있어야 한다) 결정을 기다리는 task 후보가 없는 것.
+  # task를 다 쪼갰는지는 미리 표시하지 않는다. 남은 일이 있는지는 이때 사용자에게 끝의 조건으로 확인한다
   epic_all_closed: |
     SELECT e.id FROM epic e
-    WHERE e.split_done
-      AND NOT EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state NOT IN ('done', 'drop'))
+    WHERE NOT EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state NOT IN ('done', 'drop'))
+      AND NOT EXISTS (SELECT 1 FROM proposal r WHERE r.epic_id = e.id AND r.state = 'pending')
       AND EXISTS (SELECT 1 FROM task t WHERE t.epic_id = e.id AND t.state = 'done')
 
   # id 앞에 붙이는 글자 ('t12'의 t)
@@ -582,7 +586,11 @@ procedures:
         args: {id: ':task_id'}
       - fail: not_allowed
         when: :mode = 'task' AND (SELECT state FROM task WHERE id = :task_id) = 'drop'
-        message: "'버린 task에는 연결하지 않습니다. 정리 대화에서 되살린 뒤 연결합니다.'"
+        message: |
+          '버린 task에는 바로 연결하지 않습니다. ' ||
+          CASE WHEN (SELECT e.status FROM epic e JOIN task t ON t.epic_id = e.id WHERE t.id = :task_id) IN ('done', 'dropped')
+               THEN '에픽도 닫혀 있으므로 koguma task edit t' || :task_id || ' --epic <열린 에픽>으로 옮기고, ' ELSE '' END ||
+          'koguma task set t' || :task_id || ' --state todo로 되살린 뒤 다시 연결합니다.'
       - when: :mode = 'epic'
         call: parse_id
         args: {type: "'epic'", value: ':epic'}
@@ -851,28 +859,41 @@ procedures:
         args: {task_id: ':b_task_id', epic_id: 'NULL', every: '0'}
       - return: {task_id: ':b_task_id'}
 
-  # 세션은 task를 버리지 못한다. 다 쪼갠 에픽의 task가 모두 닫혔을 때만 세션이 에픽을 끝낸다.
-  # task_done이 연결을 풀므로, 연결이 없으면 이 세션이 마지막으로 작업한 task의 에픽을 본다
+  # 세션이 에픽을 끝낸다. 열린 task나 결정을 기다리는 후보가 있으면 끝내지 않고 무엇이 남았는지 알려 준다.
+  # 끝난 일이 에픽과 함께 버림으로 닫히지 않게 하기 위해서다.
+  # 에픽을 주지 않으면 연결된 task의 에픽, task_done이 연결을 풀었으면 이 세션이 마지막으로 작업한 task의 에픽이다
   epic_done_session:
-    params: [sid]
+    params: [sid, epic]
     steps:
       - call: need_session
         args: {id: ':sid'}
+      - when: :epic IS NOT NULL
+        call: parse_id
+        args: {type: "'epic'", value: ':epic'}
+        as: given
+      - when: :epic IS NOT NULL
+        call: need_epic
+        args: {id: ':given_id'}
       - let:
           task_id: |
             CASE WHEN (SELECT place FROM session WHERE id = :sid) = 'task' THEN (SELECT task_id FROM session WHERE id = :sid)
                  ELSE (SELECT task_id FROM task_session WHERE session_id = :sid ORDER BY last_at DESC LIMIT 1) END
       - fail: not_bound
-        when: :task_id IS NULL
+        when: :epic IS NULL AND :task_id IS NULL
         message: "'이 세션이 작업한 task가 없습니다.'"
-      - call: need_task
-        args: {id: ':task_id'}
       - let:
-          epic_id: SELECT epic_id FROM task WHERE id = :task_id
+          epic_id: COALESCE(:given_id, (SELECT epic_id FROM task WHERE id = :task_id))
+      - let:
+          left: |
+            SELECT group_concat(what, ', ') FROM (
+              SELECT 't' || id || ' ' || title AS what FROM task WHERE epic_id = :epic_id AND state NOT IN ('done', 'drop')
+              UNION ALL SELECT 'r' || id || ' ' || text || ' (task 후보)' FROM proposal WHERE epic_id = :epic_id AND state = 'pending')
       - fail: not_allowed
-        when: :epic_id NOT IN (SELECT id FROM epic_all_closed)
-        message: "'다 쪼갠 에픽의 task가 모두 닫혔을 때만 세션이 에픽을 끝냅니다.'"
-      - call: close_epic
+        when: :epic_id NOT IN (SELECT id FROM epic_all_closed) AND (SELECT status FROM epic WHERE id = :epic_id) NOT IN ('done', 'dropped')
+        message: |
+          '에픽 e' || :epic_id || COALESCE('에 열린 것이 남아 있습니다: ' || :left || '. 끝난 것인지 하지 않을 것인지 먼저 적습니다.',
+            '에는 끝낸 task가 없습니다. 한 일을 task로 적고 끝낸 뒤 에픽을 끝냅니다.')
+      - call: close_open_epic
         args: {epic_id: ':epic_id', status: "'done'"}
       - return: {epic_id: ':epic_id'}
 
@@ -978,7 +999,7 @@ procedures:
 
   # 준 필드만 고친다 (주지 않은 것은 NULL로 온다)
   epic_edit:
-    params: [epic, title, done_when, purpose, project, split_done]
+    params: [epic, title, done_when, purpose, project]
     steps:
       - call: parse_id
         args: {type: "'epic'", value: ':epic'}
@@ -1004,9 +1025,6 @@ procedures:
       - when: :project IS NOT NULL
         call: unarchive
         args: {project_id: ':p_id'}
-      - fail: invalid
-        when: :split_done IS NOT NULL AND :split_done NOT IN ('yes', 'no')
-        message: "'--split-done은 yes 또는 no입니다.'"
       - when: :title IS NOT NULL
         sql: UPDATE epic SET title = :t_v WHERE id = :epic_id
       - when: :done_when IS NOT NULL
@@ -1015,8 +1033,6 @@ procedures:
         sql: UPDATE epic SET purpose = :pu_v WHERE id = :epic_id
       - when: :project IS NOT NULL
         sql: UPDATE epic SET project_id = :p_id WHERE id = :epic_id
-      - when: :split_done IS NOT NULL
-        sql: UPDATE epic SET split_done = (:split_done = 'yes') WHERE id = :epic_id
       - return: {epic_id: ':epic_id'}
 
   # Backlog와 Todo 사이만 손으로 옮긴다. Doing과 Done은 손으로 바꾸지 않는다
@@ -1649,7 +1665,7 @@ ops:
   propose: {does: '할 일을 제안함에 적는다', runs: [propose], forms: ['<글> [--session <S>] [--epic <epic>] [--kind <종류>]']}
 
   # 세션이 부르는 꼴과 사용자가 부르는 꼴이 다른 procedure를 돌리는 것
-  epic.done: {does: '에픽을 끝낸다. 세션이 부르면 연결된 에픽이고, 다 쪼갠 에픽의 task가 모두 닫혔을 때만 된다', runs: [epic_done, epic_done_session], forms: ['<epic>', '--session <S>']}
+  epic.done: {does: '에픽을 끝낸다. 남은 task는 버림이 된다. --session을 주면 열린 task와 결정을 기다리는 후보가 없을 때만 되고, 에픽을 빼면 그 세션이 작업한 에픽이다', runs: [epic_done, epic_done_session], forms: ['<epic>', '<epic> --session <S>', '--session <S>']}
   proposal.adopt:
     does: '제안을 에픽이나 task로 채택한다'
     runs: [proposal_adopt, proposal_adopt_session]
@@ -1663,7 +1679,7 @@ ops:
   project.add: {does: '프로젝트를 만든다', runs: [project_add], forms: [<새 이름>]}
   project.archive: {does: '닫히지 않은 에픽이 없는 프로젝트를 보관한다', runs: [project_archive], forms: [<project>]}
   epic.add: {does: '에픽을 만든다', runs: [epic_add], forms: ['--project <project> --title <글> --done-when <글> [--purpose <글>] [--status <칸>]']}
-  epic.edit: {does: '에픽의 제목, 끝의 조건, 목적, 프로젝트, 다 쪼갰다는 표시를 고친다', runs: [epic_edit], forms: ['<epic> [--title <글>] [--done-when <글>] [--purpose <글>] [--project <project>] [--split-done yes]']}
+  epic.edit: {does: '에픽의 제목, 끝의 조건, 목적, 프로젝트를 고친다', runs: [epic_edit], forms: ['<epic> [--title <글>] [--done-when <글>] [--purpose <글>] [--project <project>]']}
   epic.move: {does: '시작하지 않은 에픽을 todo와 backlog 사이에서 옮긴다', runs: [epic_move], forms: ['<epic> --status <칸>']}
   epic.drop: {does: '에픽을 버린다', runs: [epic_drop], forms: [<epic>]}
   epic.delete: {does: '에픽과 그 task, 전환 기록을 지운다', runs: [epic_delete], forms: [<epic>]}
@@ -1810,7 +1826,7 @@ flows:
     - op: local hook --session-id <S> --board-sent 1
       if: 보드 목록을 실었다
     - choice: agent
-      if: 규칙을 받은 세션이다. 판정이 skip이면(띄운 세션, unrelated, tidy) 이 입력의 문맥은 없다
+      if: 규칙을 받은 세션이다. 판정이 skip이면 이 입력의 문맥은 없다(띄운 세션, tidy). unrelated면 연결할 때를 알려 주는 한 줄뿐이다
       source: [plugin/rules/session.md, render_context]
       options:
         - session bind --session <S> --task <task> [--by asked]
@@ -1824,7 +1840,15 @@ flows:
         - where <task>
         - show
         - task done --session <S>
-        - epic done --session <S>
+        - epic done <epic> --session <S>
+        # 사용자가 끝났거나 하지 않는다고 말한 것, 에픽에 남았다고 말한 일을 적는다
+        - task set <task> --state done
+        - task set <task> --state drop
+        - task add --epic <epic> --title <글>
+        - proposal adopt <proposal> --as task [--title <글>]
+        - proposal drop <proposal>
+        # 사용자가 나중에 하게 적어 두라고 한 것
+        - propose <글> [--epic <epic>]
         - task park --session <S> --next <글> --why <글> --resume-when <글>
         - none
 
@@ -1962,6 +1986,48 @@ flows:
 
 config: {table: settings, key: key, value: value}
 
+# 알고 둔 맹점. 여기 적지 않은 것이 나오면 새 맹점이다
+known:
+  - why: 보드를 직접 편집하는 명령과 그것만 만드는 상태다. 계기가 없어 불편했던 적이 없고, 계기를 만들면 질문과 정리할 것이 는다. 필요하면 koguma --help를 보고 친다
+    gaps:
+      op: [project.add, project.archive, epic.edit, epic.move, epic.drop, epic.delete, task.delete, dump.remove, dump.propose]
+      null_only: [project.archived_at, epic.purpose]
+      value: [epic.status = backlog, proposal.source = dump]
+      transition: [epic_move, epic_delete, remove_tasks, dump_propose]
+      unfired: ['epic.status: * -> dropped']
+  - why: 버린 task를 되살리는 길이다. session bind의 오류 문장이 이 명령을 알려 준다(이 검사는 오류 문장을 선택지를 알려 주는 글로 세지 않는다)
+    gaps: {op: [task.edit], transition: [task_edit], unfired: ['task.state: drop -> todo']}
+  - why: 다음 행동은 내려놓을 때 받고, 하다 만 채 떠나면 요약이 채운다. 따로 적을 계기를 두지 않는다
+    gaps: {op: [task.next]}
+  - why: 전환 기록은 보드 화면과 koguma show에도 나온다
+    gaps: {op: [trail]}
+  - why: 없어도 되는 값을 덧붙이는 옵션이다
+    gaps:
+      option: ['proposal.adopt: --task-title, --purpose', 'epic.add: --purpose, --status', 'task.add: --next, --why']
+  - why: agent가 스스로 발견한 일은 정리할 것이 늘지 않게 적지 않기로 했다. 종류(--kind)는 --epic이 있는지로 정해진다
+    gaps: {option: ['propose: --session, --kind'], value: [proposal.source = found]}
+  - why: 설정은 사용자가 직접 바꾸는 값이다
+    gaps: {op: [settings.set], unwritten: [settings.key, settings.value]}
+  - why: 보드를 옮기거나 동작을 살펴볼 때 사람이 직접 쓰는 것이다
+    gaps: {op: [export, import], option: ['seed.candidates: --root', 'summary.targets: --task']}
+  - why: 띄운 세션과 정리 대화에는 보드 문맥을 싣지 않는다
+    gaps: {silent: [session.kind = spawned, session.kind = tidy]}
+  - why: 버린 에픽은 연결할 곳이 아니므로 보드 목록에서 뺀다
+    gaps: {silent: [epic.status = dropped]}
+  - why: 에픽 e8(정리 권유)에서 설계한다
+    gaps: {setting: [nudge_at, split_nudge_at]}
+  - why: 자리만 있는 설정이다. 실제 보드의 행을 바꾸지 않으려고 둔다
+    gaps: {setting: [debounce_min, lock_at]}
+  - why: 에픽을 다 쪼갰다는 표시였다. 미리 표시하지 않고 끝에서 끝의 조건으로 확인하기로 해 더는 쓰지 않는다. schema를 바꾸지 않으려고 둔다
+    gaps: {never_written: [epic.split_done]}
+  - why: schema의 첫 행으로만 정해진다
+    gaps: {never_written: [meta.key]}
+  - why: 쓰는 기능이 없는 자리이거나, 나중에 들여다볼 때를 위해 적어만 두는 기록이다. schema를 바꾸지 않으려고 둔다
+    gaps:
+      never_written: [task.receipt, dump_item.last_asked_at]
+      unread: [task.receipt, dump_item.last_asked_at, epic.created_at, task.created_at, session.created_at, dump_item.created_at, task_session.first_at,
+        proposal.closed_at, session.bind_from_state, task.prev_next, session.parent_session_id, proposal.adopted_ref]
+
 sample:
   bindings:
     S: [B, A, C, F, G, H]
@@ -2029,14 +2095,13 @@ sample:
     - op: session continue --session-id E --previous-session-id C
     - {after: 1, op: hook prompt --session-id C --host mac}
     - op: session bind --session C --epic e1 --propose 미정
-    # 내려놓기, 다 쪼갠 에픽 끝내기, 정리 대화
+    # 내려놓기, 에픽 끝내기, 정리 대화
     - op: session bind --session B --task t3
     - op: task park --session B --next 이어서 --why 이유 --resume-when 다음주
     - op: hook prompt --session-id F --host mac
     - op: session bind --session F --task t5
-    - op: epic edit e2 --split-done yes
     - op: task done --session F
-    - op: epic done --session F
+    - op: epic done e2 --session F
     - op: hook prompt --session-id G --host mac --sort
     - op: session bind --session G --tidy
     # 사용자가 직접 치는 명령

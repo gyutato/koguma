@@ -139,7 +139,7 @@ test('오래 내려놓은 task의 조건(holds)은 정리 대화의 차례가 �
 
 test('spec run은 누구의 선택인지, 판정, 지나간 값, 멈춘 곳을 보이고 긴 글은 접는다', () => {
   const box = sandbox(), text = (file: string, ...more: string[]) => start(box.env, ['spec', 'run', join(DIR, file), ...more]).stdout;
-  const gap = text('long-gap.yaml'), split = text('split-done.yaml');
+  const gap = text('long-gap.yaml'), said = text('epic-said-done.yaml');
   assert.match(gap, /agent의 선택 \(user_prompt\)\. 고를 수 있던 것 \d+개: session bind/);
   assert.match(gap, /이 scenario에서 그 선택이 열린 적은 없다/);
   assert.match(gap, /=> verdict=start/);
@@ -147,7 +147,7 @@ test('spec run은 누구의 선택인지, 판정, 지나간 값, 멈춘 곳을 �
   assert.match(gap, /줄을 접었다/);
   assert.doesNotMatch(gap, /left_count/);
   assert.doesNotMatch(text('long-gap.yaml', '--full'), /줄을 접었다/);
-  assert.match(split, /멈춘 곳: epic_done_session #\d+, 조건: .*epic_all_closed/);
+  assert.match(said, /멈춘 곳: epic_done_session #\d+, 조건: .*epic_all_closed/);
 });
 
 test('명령 줄에 적은 값은 CLI의 인자로 그대로 돌아온다', () => {
