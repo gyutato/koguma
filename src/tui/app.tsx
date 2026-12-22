@@ -123,7 +123,8 @@ export function App({ source, first, theme, size, clock = () => new Date(), copy
     const timers: NodeJS.Timeout[] = [];
     if (revMs) timers.push(setInterval(() => void readRef.current(false), revMs));
     if (rereadMs) timers.push(setInterval(() => void readRef.current(true), rereadMs));
-    // 화면의 시간은 분 단위라 분이 바뀔 때만 다시 그린다. 분에 맞춘 timer 하나로 하지 않는 것은 잠들었다 깨어난 뒤에도 바로 맞게 하기 위해서다
+    // 화면의 시간은 분 단위라 분이 바뀔 때만 다시 그린다. 지난 시간(12m)도 이때 함께 바뀌므로 최대 1분 늦을 수 있다.
+    // 분에 맞춘 timer 하나로 하지 않는 것은 잠들었다 깨어난 뒤에도 바로 맞게 하기 위해서다
     if (tickMs) timers.push(setInterval(() => setNow((was) => { const at = clock(); return minuteOf(at) === minuteOf(was) ? was : at; }), tickMs));
     return () => {
       for (const t of timers) clearInterval(t);
